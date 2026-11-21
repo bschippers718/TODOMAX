@@ -130,12 +130,6 @@ export function CashRegister({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      <View style={styles.grid} pointerEvents="none">
-        {Array.from({ length: 40 }).map((_, i) => (
-          <View key={i} style={styles.gridTile} />
-        ))}
-      </View>
-
       {/* Receipt rises out of the slot. Rendered behind the register body. */}
       <View style={styles.receiptClip} pointerEvents="none">
         <Animated.View style={[styles.receipt, receiptStyle]}>
@@ -195,21 +189,7 @@ export function CashRegister({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#1A1230',
     overflow: 'hidden',
-  },
-  grid: {
-    ...StyleSheet.absoluteFillObject,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    opacity: 0.16,
-  },
-  gridTile: {
-    width: SW / 5,
-    height: SH / 8,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#6E4FB0',
   },
   receiptClip: {
     position: 'absolute',

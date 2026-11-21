@@ -10,7 +10,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { ANIM_COLORS, CelebrationAnimationProps } from '../../lib/types';
+import { ANIM_CAPTION_TAG, ANIM_COLORS, CelebrationAnimationProps } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -116,12 +116,6 @@ export function PixelPowerUp({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle]}>
-      <View style={styles.pixelSky}>
-        {Array.from({ length: 28 }).map((_, index) => (
-          <View key={index} style={[styles.star, index % 2 === 0 && styles.starAlt]} />
-        ))}
-      </View>
-
       <Animated.View style={[styles.glow, glowStyle]} />
       <Animated.View style={[styles.burst, burstStyle]} />
 
@@ -147,27 +141,8 @@ const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
-    backgroundColor: '#050510',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  pixelSky: {
-    ...StyleSheet.absoluteFillObject,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    opacity: 0.22,
-    padding: 16,
-  },
-  star: {
-    width: 5,
-    height: 5,
-    backgroundColor: ANIM_COLORS.blue,
-    marginHorizontal: 22,
-    marginVertical: 34,
-  },
-  starAlt: {
-    backgroundColor: ANIM_COLORS.cream,
-    transform: [{ rotate: '45deg' }],
   },
   glow: {
     position: 'absolute',
@@ -238,5 +213,6 @@ const styles = StyleSheet.create({
     fontFamily: 'PressStart2P',
     fontSize: 9,
     marginTop: 12,
+    ...ANIM_CAPTION_TAG,
   },
 });

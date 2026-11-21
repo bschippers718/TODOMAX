@@ -104,9 +104,6 @@ export function RouteDrawn({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      <Image source={KIT_ASSETS.map} style={StyleSheet.absoluteFill} contentFit="cover" />
-      <View style={styles.tint} />
-
       {/* Route: three segments that grow from their start point. */}
       <Animated.View style={[styles.route, { left: A.x - LINE / 2, top: B.y, height: A.y - B.y, width: LINE, transformOrigin: 'center bottom' }, seg1Style]} />
       <Animated.View style={[styles.route, { left: B.x - LINE / 2, top: B.y - LINE / 2, width: C.x - B.x + LINE, height: LINE, transformOrigin: 'left center' }, seg2Style]} />
@@ -140,12 +137,7 @@ export function RouteDrawn({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: KIT_COLORS.sky,
     overflow: 'hidden',
-  },
-  tint: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 20, 40, 0.14)',
   },
   route: {
     position: 'absolute',
@@ -167,8 +159,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: PIXEL_FONT,
     fontSize: 9,
-    color: KIT_COLORS.ink,
-    ...pixelShadow(KIT_COLORS.cream, 1),
+    // No map underneath any more: light type with an ink edge reads on the list.
+    color: KIT_COLORS.cream,
+    ...pixelShadow(KIT_COLORS.ink, 2),
     zIndex: 6,
   },
   pinRing: {

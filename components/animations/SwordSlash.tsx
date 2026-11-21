@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { CelebrationAnimationProps, ANIM_COLORS } from '../../lib/types';
+import { CelebrationAnimationProps, ANIM_COLORS, ANIM_CAPTION_TAG } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -72,7 +72,7 @@ export function SwordSlash({ onComplete }: CelebrationAnimationProps) {
     slashRotation.value = withDelay(350, withTiming(-0.3, { duration: 120 }));
 
     flashOpacity.value = withDelay(400, withSequence(
-      withTiming(0.8, { duration: 30 }),
+      withTiming(0.28, { duration: 30 }),
       withTiming(0, { duration: 200 }),
     ));
 
@@ -163,7 +163,6 @@ export function SwordSlash({ onComplete }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 10, 0.95)',
     alignItems: 'center', justifyContent: 'center',
   },
   flash: { ...StyleSheet.absoluteFillObject, backgroundColor: ANIM_COLORS.white, zIndex: 10 },
@@ -184,5 +183,5 @@ const styles = StyleSheet.create({
     fontFamily: 'PressStart2P', fontSize: 24, color: ANIM_COLORS.cream,
     textShadowColor: ANIM_COLORS.red, textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0,
   },
-  subLabel: { fontFamily: 'PressStart2P', fontSize: 10, color: ANIM_COLORS.green, marginTop: 12 },
+  subLabel: { fontFamily: 'PressStart2P', fontSize: 10, color: ANIM_COLORS.green, marginTop: 12, ...ANIM_CAPTION_TAG },
 });

@@ -69,10 +69,10 @@ export function StreakCombo({ onComplete, streak = 1 }: CelebrationAnimationProp
     ));
 
     bgFlash.value = withDelay(250, withSequence(
-      withTiming(0.5, { duration: 50 }),
+      withTiming(0.22, { duration: 50 }),
       withTiming(0, { duration: 200 }),
       withTiming(0, { duration: 300 }),
-      withTiming(0.2, { duration: 50 }),
+      withTiming(0.1, { duration: 50 }),
       withTiming(0, { duration: 200 }),
     ));
 
@@ -149,7 +149,6 @@ export function StreakCombo({ onComplete, streak = 1 }: CelebrationAnimationProp
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 5, 0, 0.95)',
     alignItems: 'center',
     justifyContent: 'center',
   },

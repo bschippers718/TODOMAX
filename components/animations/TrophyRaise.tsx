@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text, Dimensions } from 'react-native';
+import { StyleSheet, Text, View, Dimensions } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -10,7 +10,7 @@ import Animated, {
   withRepeat,
 } from 'react-native-reanimated';
 import { Image } from 'expo-image';
-import { CelebrationAnimationProps, ANIM_COLORS } from '../../lib/types';
+import { CelebrationAnimationProps, ANIM_COLORS, ANIM_CAPTION_TAG } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -79,11 +79,13 @@ export function TrophyRaise({ onComplete }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle]}>
-      <Animated.View style={imgStyle}>
-        <Image source={trophyImg} style={styles.img} contentFit="contain" />
-      </Animated.View>
-      <Animated.View style={[styles.flash, flashStyle]} />
-      <Animated.View style={[styles.shimmer, shimmerStyle]} />
+      <View style={styles.frame}>
+        <Animated.View style={imgStyle}>
+          <Image source={trophyImg} style={styles.img} contentFit="contain" />
+        </Animated.View>
+        <Animated.View style={[styles.flash, flashStyle]} />
+        <Animated.View style={[styles.shimmer, shimmerStyle]} />
+      </View>
       <Animated.View style={[styles.titleWrap, titleStyle]}>
         <Text style={styles.titleText}>CHAMPION!</Text>
       </Animated.View>
@@ -95,12 +97,15 @@ export function TrophyRaise({ onComplete }: CelebrationAnimationProps) {
 }
 
 const styles = StyleSheet.create({
-  container: { ...StyleSheet.absoluteFillObject, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
+  container: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  // The picture is the whole scene; its flashes are clipped to it so the list
+  // behind never blinks.
+  frame: { width: SW, height: SW * (612 / 1110), overflow: 'hidden' },
   img: { width: SW, height: SW * (612 / 1110) },
   flash: { ...StyleSheet.absoluteFillObject, backgroundColor: '#FFF', zIndex: 10 },
   shimmer: { ...StyleSheet.absoluteFillObject, backgroundColor: '#FFD700', zIndex: 9 },
-  titleWrap: { position: 'absolute', top: SH * 0.10, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
+  titleWrap: { position: 'absolute', bottom: SH / 2 + (SW * (612 / 1110)) / 2 + 22, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
   titleText: { fontFamily: 'PressStart2P', fontSize: 24, color: ANIM_COLORS.accent, textShadowColor: '#000', textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 },
-  subWrap: { position: 'absolute', bottom: SH * 0.14, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
-  subText: { fontFamily: 'PressStart2P', fontSize: 9, color: ANIM_COLORS.cream, textShadowColor: '#000', textShadowOffset: { width: 1, height: 1 }, textShadowRadius: 0 },
+  subWrap: { position: 'absolute', top: SH / 2 + (SW * (612 / 1110)) / 2 + 16, left: 0, right: 0, alignItems: 'center', zIndex: 20 },
+  subText: { fontFamily: 'PressStart2P', fontSize: 9, color: ANIM_COLORS.cream, ...ANIM_CAPTION_TAG },
 });

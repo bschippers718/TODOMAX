@@ -19,7 +19,6 @@ export const KIT_ASSETS = {
   building: require('../../../assets/kit/building.png'),
   car: require('../../../assets/kit/car.png'),
   flag: require('../../../assets/kit/flag.png'),
-  map: require('../../../assets/kit/map.jpg'),
 };
 
 export const PIXEL_FONT = 'PressStart2P';
@@ -272,10 +271,13 @@ export function PixelFlag({ delay, x, y, height = 76 }: { delay: number; x: numb
 }
 
 // ---------------------------------------------------------------------------
-// Full-screen white flash. Pass the shared value so callers control timing.
+// Full-screen white hit. Pass the shared value so callers control timing.
+// The scenes play over the list, so this is a pulse of light across it, never
+// a whiteout: whatever the caller asks for is scaled well down.
 // ---------------------------------------------------------------------------
+const FLASH_GAIN = 0.42;
 export function Flash({ opacity }: { opacity: SharedValue<number> }) {
-  const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const style = useAnimatedStyle(() => ({ opacity: opacity.value * FLASH_GAIN }));
   return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.flash, style]} />;
 }
 

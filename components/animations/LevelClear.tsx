@@ -1,11 +1,10 @@
 import { useEffect } from 'react';
-import { Dimensions, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, StyleSheet, Text } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
-  withRepeat,
   withSequence,
   withSpring,
   withTiming,
@@ -55,7 +54,6 @@ export function LevelClear({ streak = 1 }: CelebrationAnimationProps) {
   const titleScale = useSharedValue(0.8);
   const titleOpacity = useSharedValue(0);
   const cardScale = useSharedValue(0);
-  const scanline = useSharedValue(0);
   const flashOpacity = useSharedValue(0);
   const exitOpacity = useSharedValue(1);
 
@@ -72,9 +70,8 @@ export function LevelClear({ streak = 1 }: CelebrationAnimationProps) {
       withSpring(1, { damping: 5, stiffness: 240 }),
     ));
     cardScale.value = withDelay(520, withSpring(1, { damping: 5, stiffness: 220 }));
-    scanline.value = withRepeat(withTiming(1, { duration: 700, easing: Easing.linear }), 4, false);
     flashOpacity.value = withDelay(450, withSequence(
-      withTiming(0.55, { duration: 40 }),
+      withTiming(0.22, { duration: 40 }),
       withTiming(0, { duration: 160 }),
     ));
     exitOpacity.value = withDelay(3000, withTiming(0, { duration: 280 }));
@@ -90,19 +87,10 @@ export function LevelClear({ streak = 1 }: CelebrationAnimationProps) {
   const cardStyle = useAnimatedStyle(() => ({
     transform: [{ scale: cardScale.value }],
   }));
-  const scanlineStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: scanline.value * SH }],
-  }));
   const flashStyle = useAnimatedStyle(() => ({ opacity: flashOpacity.value }));
 
   return (
     <Animated.View style={[styles.container, sceneStyle]}>
-      <View style={styles.tileGrid}>
-        {Array.from({ length: 48 }).map((_, index) => (
-          <View key={index} style={styles.tile} />
-        ))}
-      </View>
-      <Animated.View style={[styles.scanline, scanlineStyle]} />
       <Animated.View style={[styles.flash, flashStyle]} />
 
       <Animated.View style={[styles.titleWrap, titleStyle]}>
@@ -128,30 +116,8 @@ const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
-    backgroundColor: '#11101f',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  tileGrid: {
-    ...StyleSheet.absoluteFillObject,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    opacity: 0.22,
-  },
-  tile: {
-    width: SW / 6,
-    height: SH / 8,
-    borderBottomWidth: 1,
-    borderColor: '#3b3a62',
-    borderRightWidth: 1,
-  },
-  scanline: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: -80,
-    height: 80,
-    backgroundColor: 'rgba(255,255,255,0.08)',
   },
   flash: {
     ...StyleSheet.absoluteFillObject,

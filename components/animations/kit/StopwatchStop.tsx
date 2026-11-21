@@ -111,12 +111,6 @@ export function StopwatchStop({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      <View style={styles.grid} pointerEvents="none">
-        {Array.from({ length: 40 }).map((_, i) => (
-          <View key={i} style={styles.gridTile} />
-        ))}
-      </View>
-
       <Animated.View style={[styles.watchWrap, watchStyle]}>
         {/* Crown + side button */}
         <Animated.View style={[styles.crown, crownStyle]} />
@@ -164,21 +158,7 @@ export function StopwatchStop({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#0F1320',
     overflow: 'hidden',
-  },
-  grid: {
-    ...StyleSheet.absoluteFillObject,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    opacity: 0.18,
-  },
-  gridTile: {
-    width: SW / 5,
-    height: SH / 8,
-    borderRightWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: '#3B4A7A',
   },
   watchWrap: {
     position: 'absolute',

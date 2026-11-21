@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { CelebrationAnimationProps, ANIM_COLORS } from '../../lib/types';
+import { CelebrationAnimationProps, ANIM_COLORS, ANIM_CAPTION_TAG } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -48,7 +48,7 @@ export function RubberStamp({ onComplete }: CelebrationAnimationProps) {
     stampScale.value = withDelay(500, withSpring(1, { damping: 6, stiffness: 300 }));
 
     flashOpacity.value = withDelay(500, withSequence(
-      withTiming(0.5, { duration: 40 }),
+      withTiming(0.2, { duration: 40 }),
       withTiming(0, { duration: 200 }),
     ));
 
@@ -127,7 +127,6 @@ export function RubberStamp({ onComplete }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 10, 0.95)',
     alignItems: 'center', justifyContent: 'center',
   },
   flash: { ...StyleSheet.absoluteFillObject, backgroundColor: ANIM_COLORS.red, zIndex: 10 },
@@ -135,7 +134,8 @@ const styles = StyleSheet.create({
   stamp: { zIndex: 5, transform: [{ rotate: '-12deg' }] },
   stampOuter: {
     borderWidth: 6, borderColor: ANIM_COLORS.red, borderRadius: 12, padding: 4,
-    backgroundColor: 'rgba(248, 56, 0, 0.1)',
+    // A dark plate behind the ink, so DONE reads on whatever it lands on.
+    backgroundColor: 'rgba(20, 8, 5, 0.84)',
   },
   stampInner: {
     borderWidth: 3, borderColor: ANIM_COLORS.red, borderRadius: 8,
@@ -145,9 +145,9 @@ const styles = StyleSheet.create({
     fontFamily: 'PressStart2P', fontSize: 40, color: ANIM_COLORS.red,
     textShadowColor: 'rgba(0,0,0,0.3)', textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0,
   },
-  dateContainer: { position: 'absolute', top: SH * 0.28, alignItems: 'center', zIndex: 4 },
+  dateContainer: { position: 'absolute', top: SH * 0.28, alignItems: 'center', zIndex: 4, ...ANIM_CAPTION_TAG },
   dateText: { fontFamily: 'PressStart2P', fontSize: 12, color: ANIM_COLORS.cream },
-  dateLabel: { fontFamily: 'PressStart2P', fontSize: 8, color: ANIM_COLORS.dimmed, marginTop: 4 },
+  dateLabel: { fontFamily: 'PressStart2P', fontSize: 8, color: '#A8A396', marginTop: 4 },
   checkContainer: { position: 'absolute', bottom: SH * 0.2, alignItems: 'center', zIndex: 4 },
-  checkText: { fontFamily: 'PressStart2P', fontSize: 14, color: ANIM_COLORS.green },
+  checkText: { fontFamily: 'PressStart2P', fontSize: 14, color: ANIM_COLORS.green, ...ANIM_CAPTION_TAG },
 });

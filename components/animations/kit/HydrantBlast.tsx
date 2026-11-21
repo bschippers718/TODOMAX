@@ -24,6 +24,8 @@ const DOME_H = HW * 0.3;
 const BASE_H = HW * 0.18;
 const HYDRANT_H = DOME_H + BODY_H + BASE_H;
 const HYDRANT_TOP = HYDRANT_BASE_Y - HYDRANT_H;
+// The strip of road in front of the curb.
+const ROAD_H = SH * 0.06;
 // The front nozzle — where the water comes from.
 const NOZZLE = HW * 0.26;
 const NOZZLE_CX = HYDRANT_CX;
@@ -190,10 +192,11 @@ export function HydrantBlast({ streak = 1 }: CelebrationAnimationProps) {
       withSequence(withTiming(0.86, { duration: 60 }), withSpring(1, { damping: 6, stiffness: 300 })),
     );
 
-    // Water hits the lens: a blue wall, then it drains to a wet tint.
+    // Water hits the lens: a sheet of blue over the list, then it drains to a
+    // wet tint. Never opaque: the list stays readable through it.
     wash.value = withDelay(
       T_SPLASH,
-      withSequence(withTiming(0.92, { duration: 70 }), withTiming(0.22, { duration: 420, easing: Easing.out(Easing.cubic) })),
+      withSequence(withTiming(0.5, { duration: 70 }), withTiming(0.14, { duration: 420, easing: Easing.out(Easing.cubic) })),
     );
 
     banner.value = withDelay(T_BANNER, withSpring(1, { damping: 16, stiffness: 190, mass: 0.8 }));
@@ -225,19 +228,7 @@ export function HydrantBlast({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      {/* Street: a row of brownstones, a sidewalk, the road. */}
-      <View style={styles.skyline} pointerEvents="none">
-        {Array.from({ length: 7 }).map((_, i) => {
-          const h = SH * (0.16 + rnd(i, 11) * 0.14);
-          return (
-            <View key={i} style={[styles.building, { height: h, backgroundColor: i % 2 === 0 ? '#5A3A2E' : '#6E4A3C' }]}>
-              {Array.from({ length: 6 }).map((_, w) => (
-                <View key={w} style={[styles.window, { opacity: rnd(i, w + 20) > 0.35 ? 1 : 0.25 }]} />
-              ))}
-            </View>
-          );
-        })}
-      </View>
+      {/* A slice of street for the hydrant to stand on: sidewalk, curb, road. */}
       <View style={styles.sidewalk} />
       <View style={styles.curb} />
       <View style={styles.road} />
@@ -293,33 +284,7 @@ export function HydrantBlast({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: KIT_COLORS.sky,
     overflow: 'hidden',
-  },
-  skyline: {
-    position: 'absolute',
-    left: -10,
-    right: -10,
-    top: HYDRANT_BASE_Y - SH * 0.3 - SH * 0.08,
-    height: SH * 0.3,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-  },
-  building: {
-    width: SW / 6.2,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-evenly',
-    paddingTop: 10,
-    borderTopWidth: 4,
-    borderColor: KIT_COLORS.ink,
-  },
-  window: {
-    width: 8,
-    height: 11,
-    marginBottom: 10,
-    backgroundColor: KIT_COLORS.bannerYellow,
   },
   sidewalk: {
     position: 'absolute',
@@ -344,14 +309,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: HYDRANT_BASE_Y + 16,
-    bottom: 0,
+    height: ROAD_H,
     backgroundColor: KIT_COLORS.asphalt,
   },
   roadLine: {
     position: 'absolute',
     left: 0,
     right: 0,
-    top: HYDRANT_BASE_Y + 16 + (SH - HYDRANT_BASE_Y) * 0.45,
+    top: HYDRANT_BASE_Y + 16 + ROAD_H * 0.5 - 3,
     height: 6,
     backgroundColor: KIT_COLORS.route,
     opacity: 0.85,

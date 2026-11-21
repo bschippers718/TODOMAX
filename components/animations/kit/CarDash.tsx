@@ -128,14 +128,6 @@ export function CarDash({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      {/* Sky + skyline */}
-      <View style={styles.sky} />
-      <View style={styles.skylineRow}>
-        {[0.18, 0.3, 0.22, 0.4, 0.26, 0.34, 0.2, 0.44, 0.28].map((h, i) => (
-          <View key={i} style={[styles.tower, { height: SH * 0.12 * h * 2.4, backgroundColor: i % 2 ? '#1B2A44' : '#24365A' }]} />
-        ))}
-      </View>
-
       {/* Road */}
       <View style={styles.curbTop} />
       <View style={styles.road}>
@@ -189,29 +181,7 @@ export function CarDash({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#0E1526',
     overflow: 'hidden',
-  },
-  sky: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    height: ROAD_TOP,
-    backgroundColor: KIT_COLORS.sky,
-  },
-  skylineRow: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: SH - ROAD_TOP,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: 6,
-  },
-  tower: {
-    width: SW / 11,
   },
   curbTop: {
     position: 'absolute',

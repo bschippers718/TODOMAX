@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { CelebrationAnimationProps, ANIM_COLORS } from '../../lib/types';
+import { CelebrationAnimationProps, ANIM_COLORS, ANIM_CAPTION_TAG } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -143,17 +143,17 @@ export function SingleConfetti({ onComplete }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 10, 0.95)',
     alignItems: 'center', justifyContent: 'center',
   },
   cannon: { position: 'absolute', bottom: SH * 0.25, left: SW * 0.08, zIndex: 3 },
   cannonBarrel: {
-    width: 50, height: 28, backgroundColor: '#555', borderRadius: 6,
+    width: 50, height: 28, backgroundColor: '#3A3A3A', borderRadius: 6,
+    borderWidth: 2, borderColor: ANIM_COLORS.cream,
     transform: [{ rotate: '-30deg' }],
   },
-  cannonBase: { width: 40, height: 20, backgroundColor: '#444', borderRadius: 4, marginTop: -4, marginLeft: 5 },
+  cannonBase: { width: 40, height: 20, backgroundColor: '#2C2C2C', borderRadius: 4, borderWidth: 2, borderColor: ANIM_COLORS.cream, marginTop: -4, marginLeft: 5 },
   cannonWheel: {
-    width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: '#666',
+    width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: ANIM_COLORS.cream, backgroundColor: '#1E1E1E',
     position: 'absolute', bottom: -10, left: 8,
   },
   confetti: { position: 'absolute', zIndex: 5 },
@@ -164,9 +164,9 @@ const styles = StyleSheet.create({
   dotsContainer: {
     flexDirection: 'row', position: 'absolute', top: SH * 0.38, gap: 8,
   },
-  dot: { fontFamily: 'PressStart2P', fontSize: 40, color: ANIM_COLORS.dimmed },
+  dot: { fontFamily: 'PressStart2P', fontSize: 40, color: ANIM_COLORS.cream, textShadowColor: '#000', textShadowOffset: { width: 3, height: 3 }, textShadowRadius: 0 },
   laughContainer: { position: 'absolute', top: SH * 0.32 },
-  laughText: { fontFamily: 'PressStart2P', fontSize: 14, color: ANIM_COLORS.dimmed },
+  laughText: { fontFamily: 'PressStart2P', fontSize: 14, color: '#CFC9B4', ...ANIM_CAPTION_TAG },
   checkContainer: { position: 'absolute', zIndex: 6 },
   checkText: { fontFamily: 'PressStart2P', fontSize: 64, color: ANIM_COLORS.green },
   labelContainer: { position: 'absolute', bottom: SH * 0.18 },

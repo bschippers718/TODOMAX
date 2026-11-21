@@ -237,6 +237,18 @@ export const ANIM_COLORS = {
   accent: '#FFD700',
 } as const;
 
+/**
+ * Small pixel captions carry their own dark tag. The scenes play over the
+ * list rather than on a dark stage, so fine type can't count on what's behind it.
+ */
+export const ANIM_CAPTION_TAG = {
+  backgroundColor: 'rgba(8, 8, 10, 0.82)',
+  paddingHorizontal: 8,
+  paddingTop: 6,
+  paddingBottom: 5,
+  overflow: 'hidden',
+} as const;
+
 // Palette lifted from the Animation Kit (pixel Manhattan, red banners, LCD watch)
 export const KIT_COLORS = {
   sky: '#3F8FD6',

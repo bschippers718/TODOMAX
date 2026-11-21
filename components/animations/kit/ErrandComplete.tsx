@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -124,9 +124,6 @@ export function ErrandComplete({ streak = 1 }: CelebrationAnimationProps) {
 
   return (
     <Animated.View style={[styles.container, sceneStyle, exitStyle]}>
-      <Image source={KIT_ASSETS.map} style={StyleSheet.absoluteFill} contentFit="cover" />
-      <View style={styles.tint} />
-
       <Animated.View style={[styles.building, buildingStyle]}>
         <Image source={KIT_ASSETS.building} style={styles.buildingImg} contentFit="contain" />
       </Animated.View>
@@ -171,12 +168,7 @@ export function ErrandComplete({ streak = 1 }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: KIT_COLORS.sky,
     overflow: 'hidden',
-  },
-  tint: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 20, 40, 0.18)',
   },
   building: {
     position: 'absolute',

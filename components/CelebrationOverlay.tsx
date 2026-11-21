@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Pressable, Keyboard, Text, View } from 'react-native';
-import Animated, { FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  FadeOut,
+  ZoomIn,
+  cancelAnimation,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { AnimationId, CelebrationTier, MASSIVE_HOLD_MS, Settings } from '../lib/types';
 import { useTheme, Theme } from '../lib/theme';
 import { animationRegistry, ANIMATION_DURATIONS } from './animations';
 
 const MINIMAL_MS = 1100;
+// The scenes have no backdrop of their own: they play over the list. This dim
+// is all that sits between the two, just enough for the pixel type to read.
+const SCRIM = 'rgba(9, 10, 16, 0.52)';
+const SCRIM_IN_MS = 180;
+const SCRIM_OUT_MS = 220;
+const SKIP_OUT_MS = 140;
 
 interface CelebrationOverlayProps {
   celebration: {
@@ -30,6 +46,11 @@ export function CelebrationOverlay({
   const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Massive: after the scene, an end card holds with the stop's name on it.
   const [ending, setEnding] = useState(false);
+  // One value fades the dim and the scene together, in and out, so a short
+  // glimpse or a skipped scene leaves the same way a full one does.
+  const scrim = useSharedValue(0);
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.value }));
+  const leaving = useRef(false);
   const minimal = settings.animationMode === 'minimal';
   const massive = celebration.tier === 'massive' && !minimal;
   // A new celebration (or a dismiss) must not inherit the previous end card.
@@ -43,15 +64,24 @@ export function CelebrationOverlay({
   useEffect(() => {
     if (celebration.active && celebration.animationId) {
       setEnding(false);
-      // The movie owns the screen: drop the keyboard so it plays full-bleed.
+      leaving.current = false;
+      // The scene plays across the whole screen: drop the keyboard out of its way.
       Keyboard.dismiss();
       const full = ANIMATION_DURATIONS[celebration.animationId];
       // Minimal: a glimpse, not a movie. Long enough to read, short enough to
       // never get in the way of the next strike.
       const duration = minimal ? Math.min(full, MINIMAL_MS) : full + (massive ? MASSIVE_HOLD_MS : 0);
+      const total = duration + 200;
       timerRef.current = setTimeout(() => {
         onDismiss();
-      }, duration + 200);
+      }, total);
+      // The list dims as the scene arrives and comes back as it leaves, so
+      // neither end is a cut.
+      scrim.value = 0;
+      scrim.value = withSequence(
+        withTiming(1, { duration: SCRIM_IN_MS }),
+        withDelay(Math.max(0, total - SCRIM_IN_MS - SCRIM_OUT_MS), withTiming(0, { duration: SCRIM_OUT_MS })),
+      );
       // The scenes run on their published length rather than reporting back,
       // so the end card is cued the same way: when the scene's time is up.
       if (massive) {
@@ -65,6 +95,7 @@ export function CelebrationOverlay({
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       if (holdRef.current) clearTimeout(holdRef.current);
+      cancelAnimation(scrim);
       setEnding(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -82,35 +113,49 @@ export function CelebrationOverlay({
     setEnding(true);
     if (settings.hapticsEnabled) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     timerRef.current = setTimeout(onDismiss, MASSIVE_HOLD_MS);
-  }, [massive, ending, onDismiss, settings.hapticsEnabled]);
+    scrim.value = withSequence(
+      withTiming(1, { duration: 0 }),
+      withDelay(Math.max(0, MASSIVE_HOLD_MS - SCRIM_OUT_MS), withTiming(0, { duration: SCRIM_OUT_MS })),
+    );
+  }, [massive, ending, onDismiss, settings.hapticsEnabled, scrim]);
+
+  // Tap to skip: fade out rather than cut, then hand back the screen.
+  const skip = useCallback(() => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (holdRef.current) clearTimeout(holdRef.current);
+    scrim.value = withTiming(0, { duration: SKIP_OUT_MS }, (finished) => {
+      if (finished) runOnJS(onDismiss)();
+    });
+  }, [onDismiss, scrim]);
 
   if (!celebration.active || !celebration.animationId) return null;
 
   const AnimationComponent = animationRegistry[celebration.animationId];
   if (!AnimationComponent) return null;
 
-  // Minimal only shortens the moment (see MINIMAL_MS). The movie always owns
-  // the whole screen — a small window never reads as a reward.
+  // Minimal only shortens the moment (see MINIMAL_MS). Either way the scene
+  // plays over the list, which stays in view underneath.
 
   return (
-    <Pressable style={styles.overlay} onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Celebration, tap to skip">
-      <Animated.View
-        style={[styles.backdrop, { backgroundColor: theme.isDark ? 'rgba(0, 0, 0, 0.42)' : 'rgba(34, 31, 26, 0.16)' }]}
-        exiting={FadeOut.duration(180)}
-      />
-      {!ending && (
-        <Animated.View
-          exiting={FadeOut.duration(150)}
-          style={styles.animationContainer}
-          pointerEvents="box-none"
-        >
-          <AnimationComponent
-            onComplete={onSceneDone}
-            streak={celebration.streak}
-          />
-        </Animated.View>
-      )}
-      {ending && massive && <MassiveEndCard theme={theme} text={celebration.taskText} streak={celebration.streak} />}
+    <Pressable style={styles.overlay} onPress={skip} accessibilityRole="button" accessibilityLabel="Celebration, tap to skip">
+      <Animated.View style={[styles.backdrop, scrimStyle]} pointerEvents="none" />
+      <Animated.View style={[styles.stage, scrimStyle]} pointerEvents="box-none">
+        {!ending && (
+          <Animated.View
+            exiting={FadeOut.duration(150)}
+            style={styles.animationContainer}
+            pointerEvents="box-none"
+          >
+            <AnimationComponent
+              onComplete={onSceneDone}
+              streak={celebration.streak}
+            />
+          </Animated.View>
+        )}
+        {ending && massive && <MassiveEndCard theme={theme} text={celebration.taskText} streak={celebration.streak} />}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -151,6 +196,10 @@ const styles = StyleSheet.create({
     zIndex: 1000,
   },
   backdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: SCRIM,
+  },
+  stage: {
     ...StyleSheet.absoluteFillObject,
   },
   animationContainer: {

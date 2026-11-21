@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { CelebrationAnimationProps, ANIM_COLORS } from '../../lib/types';
+import { CelebrationAnimationProps, ANIM_COLORS, ANIM_CAPTION_TAG } from '../../lib/types';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 
@@ -56,7 +56,7 @@ export function PerfectStamp({ onComplete }: CelebrationAnimationProps) {
     stampRotation.value = withDelay(200, withSpring(0.05, { damping: 4, stiffness: 200 }));
 
     flashOpacity.value = withDelay(350, withSequence(
-      withTiming(0.6, { duration: 40 }),
+      withTiming(0.22, { duration: 40 }),
       withTiming(0, { duration: 200 }),
     ));
 
@@ -129,7 +129,6 @@ export function PerfectStamp({ onComplete }: CelebrationAnimationProps) {
 const styles = StyleSheet.create({
   container: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 10, 0.95)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -138,7 +137,8 @@ const styles = StyleSheet.create({
   stampBorder: {
     borderWidth: 6, borderColor: ANIM_COLORS.green, borderRadius: 12,
     paddingHorizontal: 30, paddingVertical: 16,
-    backgroundColor: 'rgba(0, 184, 0, 0.15)',
+    // A dark plate behind the ink, so PERFECT reads on whatever it lands on.
+    backgroundColor: 'rgba(5, 18, 6, 0.84)',
   },
   stampText: {
     fontFamily: 'PressStart2P', fontSize: 32, color: ANIM_COLORS.green,
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
   checkContainer: { position: 'absolute', top: SH * 0.48, alignSelf: 'center', zIndex: 5 },
   checkText: { fontFamily: 'PressStart2P', fontSize: 48, color: ANIM_COLORS.green },
   ratingContainer: { position: 'absolute', bottom: SH * 0.2, alignSelf: 'center', alignItems: 'center', zIndex: 5 },
-  ratingText: { fontSize: 28, color: ANIM_COLORS.accent, letterSpacing: 4 },
-  ratingLabel: { fontFamily: 'PressStart2P', fontSize: 8, color: ANIM_COLORS.cream, marginTop: 8 },
+  ratingText: { fontSize: 28, color: ANIM_COLORS.accent, letterSpacing: 4, textShadowColor: '#000', textShadowOffset: { width: 2, height: 2 }, textShadowRadius: 0 },
+  ratingLabel: { fontFamily: 'PressStart2P', fontSize: 8, color: ANIM_COLORS.cream, marginTop: 8, ...ANIM_CAPTION_TAG },
   inkSplat: { position: 'absolute', backgroundColor: ANIM_COLORS.green, zIndex: 4 },
 });
