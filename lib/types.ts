@@ -31,6 +31,12 @@ export interface Task {
   ink?: number[];
   /** Points awarded when this stop was struck — used to claw back on restore. */
   pointsEarned?: number;
+  /**
+   * Where a struck stop went after the strike. Unset, it stays in the list
+   * where it was struck. `bottom` sits under the open stops; `away` is out of
+   * the feed, behind the struck count.
+   */
+  shelf?: 'bottom' | 'away';
 }
 
 export const TASK_SIZES: TaskSize[] = ['s', 'm', 'l', 'xl'];

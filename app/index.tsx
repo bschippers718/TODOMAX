@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Platform, Keyboard } from 'react-native';
 import { FlatList } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -12,7 +12,8 @@ import { useStrikeFlow } from '../hooks/useStrikeFlow';
 import { useDayTick } from '../hooks/useDayTick';
 import { buildSampleTasks } from '../lib/sampleData';
 import { TaskItem, DropIntent } from '../components/TaskItem';
-import { StruckCard } from '../components/StruckCard';
+import { StruckCard, CardFrame, BLOW_UP_MS } from '../components/StruckCard';
+import { StruckBurst, BURST_MS } from '../components/StruckBurst';
 import { useDragState, ghostDx, DragState } from '../lib/dragList';
 import { AddTaskInput } from '../components/AddTaskInput';
 import { CelebrationOverlay } from '../components/CelebrationOverlay';
@@ -25,13 +26,14 @@ import { useTheme, loudType } from '../lib/theme';
 import { Task, Settings, openUpstream } from '../lib/types';
 import { animateNextLayout } from '../lib/nativeLayout';
 import { revokeStrike } from '../hooks/useScore';
-import { foldStacks } from '../lib/stack';
+import { buildFeed, startOfDay } from '../lib/stack';
+import { lineColor, onLineColor } from '../lib/lines';
 
 const noop = () => {};
 
 // The held card, drawn above the list where the real row sat, riding the
 // finger. The row itself goes clear underneath.
-function GhostCard({ drag, task, index, settings }: { drag: DragState; task: Task; index: number; settings: Settings }) {
+function GhostCard({ drag, task, index, stop, settings }: { drag: DragState; task: Task; index: number; stop?: number; settings: Settings }) {
   const style = useAnimatedStyle(() => ({
     position: 'absolute',
     left: drag.ghostX.value,
@@ -41,7 +43,7 @@ function GhostCard({ drag, task, index, settings }: { drag: DragState; task: Tas
   }));
   return (
     <Animated.View style={style}>
-      <TaskItem ghost task={task} index={index} settings={settings} onComplete={noop} onDelete={noop} />
+      <TaskItem ghost task={task} index={index} stop={stop} settings={settings} onComplete={noop} onDelete={noop} />
     </Animated.View>
   );
 }
@@ -58,6 +60,7 @@ export default function HomeScreen() {
     loaded,
     addTask,
     uncompleteTask,
+    shelveTask,
     deleteTask,
     restoreTask,
     dropInList,
@@ -85,7 +88,8 @@ export default function HomeScreen() {
 
   const handleComplete = useCallback(
     (id: string, size: Parameters<typeof onComplete>[1], ink?: number[]) => {
-      // The row has already collapsed; this covers the footer/empty-state swap.
+      // The card stays where it is and becomes the struck one. This covers
+      // anything that shifts with it: lost small print, the board-clear card.
       animateNextLayout(reduceMotion);
       onComplete(id, size, ink);
     },
@@ -103,17 +107,27 @@ export default function HomeScreen() {
     [tasks, uncompleteTask, reduceMotion],
   );
 
-  // Today's strikes stay in view, newest at the bottom, so the day reads top to
-  // bottom: what's left, then what you did. Older ones fold behind the count.
-  const { todayStruck, olderStruck } = useMemo(() => {
-    const dayStart = new Date().setHours(0, 0, 0, 0);
+  // A struck stop stays where it was struck until it's sent somewhere: to the
+  // bottom, under the open stops, or blown up, behind the count. Yesterday's
+  // go behind the count on their own.
+  const { bottomStruck, putAway } = useMemo(() => {
+    const dayStart = startOfDay();
     const sorted = [...completedTasks].sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
+    const today = (t: Task) => (t.completedAt ?? 0) >= dayStart;
     return {
-      todayStruck: sorted.filter((t) => (t.completedAt ?? 0) >= dayStart),
-      olderStruck: sorted.filter((t) => (t.completedAt ?? 0) < dayStart).reverse(),
+      bottomStruck: sorted.filter((t) => today(t) && t.shelf === 'bottom'),
+      putAway: sorted.filter((t) => !today(t) || t.shelf === 'away').reverse(),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [completedTasks, day]);
+
+  const handleBottom = useCallback(
+    (id: string) => {
+      animateNextLayout(reduceMotion);
+      shelveTask(id, 'bottom');
+    },
+    [shelveTask, reduceMotion],
+  );
 
   const toggleCompleted = useCallback(() => {
     if (settings.hapticsEnabled) Haptics.selectionAsync();
@@ -178,8 +192,65 @@ export default function HomeScreen() {
   const [heldId, setHeldId] = useState('');
   const handleHold = useCallback((id: string | null) => setHeldId(id ?? ''), []);
 
-  // A big stop can fold its steps away so the rest of the day scrolls past.
-  const { visible: shownTasks, steps } = useMemo(() => foldStacks(activeTasks), [activeTasks]);
+  // Blown up: the card breaks apart where it sat and the stop goes behind the
+  // struck count. It's still struck and still counts; it's just out of the way.
+  const [bursts, setBursts] = useState<{ key: number; frame: CardFrame; colors: string[] }[]>([]);
+  const burstKey = useRef(0);
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const later = useCallback((ms: number, run: () => void) => {
+    const timer = setTimeout(() => {
+      timers.current.delete(timer);
+      run();
+    }, ms);
+    timers.current.add(timer);
+  }, []);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => pending.forEach(clearTimeout);
+  }, []);
+  const handleBlowUp = useCallback(
+    (id: string, frame: CardFrame | null) => {
+      const task = tasksRef.current.find((t) => t.id === id);
+      if (!task) return;
+      const was = task.shelf;
+      const putAwayNow = () => {
+        animateNextLayout(reduceMotion);
+        shelveTask(id, 'away');
+      };
+      if (frame) {
+        const key = ++burstKey.current;
+        const colors = task.line
+          ? [lineColor(task.line, theme), lineColor(task.line, theme), onLineColor(task.line, theme), theme.accent]
+          : [theme.text, theme.accent, theme.textSecondary, theme.text];
+        setBursts((b) => [...b, { key, frame, colors }]);
+        later(BURST_MS, () => setBursts((b) => b.filter((x) => x.key !== key)));
+        later(BLOW_UP_MS, putAwayNow);
+      } else {
+        putAwayNow();
+      }
+      const short = task.text.length > 28 ? task.text.slice(0, 28) + '…' : task.text;
+      showToast({
+        title: 'Blown up',
+        subtitle: `${short} · Tap to undo`,
+        icon: 'arrow.uturn.backward',
+        tint: theme.textSecondary,
+        hint: 'Puts the struck stop back in the list',
+        durationMs: 4200,
+        onPress: () => {
+          animateNextLayout(reduceMotion);
+          shelveTask(id, was);
+        },
+      });
+    },
+    [shelveTask, showToast, later, theme, reduceMotion],
+  );
+
+  // What the list shows: open stops, and today's struck ones still standing
+  // where they were. A big stop can fold its steps away so the rest of the
+  // day scrolls past.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const feed = useMemo(() => buildFeed(tasks, startOfDay()), [tasks, day]);
+  const { rows, steps } = feed;
   const handleToggleSteps = useCallback(
     (id: string) => {
       if (settings.hapticsEnabled) Haptics.selectionAsync();
@@ -189,8 +260,8 @@ export default function HomeScreen() {
     [toggleCollapsed, settings.hapticsEnabled, reduceMotion],
   );
 
-  const heldIndex = heldId ? shownTasks.findIndex((t) => t.id === heldId) : -1;
-  const heldTask = heldIndex >= 0 ? shownTasks[heldIndex] : null;
+  const heldIndex = heldId ? rows.findIndex((t) => t.id === heldId) : -1;
+  const heldTask = heldIndex >= 0 ? rows[heldIndex] : null;
   const handleDrop = useCallback(
     (id: string, to: number, intent: DropIntent) => {
       const result = dropInList(id, to, intent);
@@ -223,11 +294,25 @@ export default function HomeScreen() {
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: Task; index: number }) => (
+    ({ item, index }: { item: Task; index: number }) =>
+      item.completed ? (
+        <StruckCard
+          task={item}
+          index={index}
+          drag={drag}
+          indented={feed.stepped.has(item.id)}
+          onRestore={handleRestore}
+          onBottom={handleBottom}
+          onBlowUp={handleBlowUp}
+          hapticsEnabled={settings.hapticsEnabled}
+          reduceMotion={reduceMotion}
+        />
+      ) : (
       <TaskItem
         task={item}
         index={index}
-        count={shownTasks.length}
+        stop={feed.stops.get(item.id)}
+        count={rows.length}
         drag={drag}
         onHold={handleHold}
         onDrop={handleDrop}
@@ -242,8 +327,12 @@ export default function HomeScreen() {
       />
     ),
     [
-      shownTasks.length,
+      rows.length,
+      feed,
       steps,
+      handleRestore,
+      handleBottom,
+      handleBlowUp,
       handleToggleSteps,
       drag,
       handleHold,
@@ -447,18 +536,31 @@ export default function HomeScreen() {
     </View>
   );
 
-  const todayCards = todayStruck.length > 0 && (
+  // Sent to the bottom: under everything still open, a little apart from it.
+  const bottomCards = bottomStruck.length > 0 && (
     <View style={styles.todayStruck}>
-      {todayStruck.map((task) => (
-        <StruckCard key={task.id} task={task} onRestore={handleRestore} hapticsEnabled={settings.hapticsEnabled} />
+      {bottomStruck.map((task) => (
+        <StruckCard
+          key={task.id}
+          task={task}
+          onRestore={handleRestore}
+          onBlowUp={handleBlowUp}
+          hapticsEnabled={settings.hapticsEnabled}
+          reduceMotion={reduceMotion}
+        />
       ))}
     </View>
   );
 
+  // Every stop struck but some still standing in the list: the list isn't
+  // empty, so the day's summary goes on top of it instead.
+  const emptyState = signal ? signalEmpty : classicEmpty;
+  const clearOnTop = remaining === 0 && rows.length > 0 ? <View style={styles.clearOnTop}>{emptyState}</View> : null;
+
   const classicStruck = (
     <View>
-    {todayCards}
-    {(olderStruck.length > 0 || todayStruck.length === 0) && (
+    {bottomCards}
+    {(putAway.length > 0 || bottomStruck.length === 0) && (
     <View style={[styles.completedSection, cardChrome]}>
       <PressableScale
         style={styles.completedHeader}
@@ -469,13 +571,13 @@ export default function HomeScreen() {
         accessibilityState={{ expanded: showCompleted }}
       >
         <Text style={[styles.completedTitle, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
-          {olderStruck.length > 0 ? `Earlier (${olderStruck.length})` : `Completed (${completedTasks.length})`}
+          {putAway.length > 0 ? `Earlier (${putAway.length})` : `Completed (${completedTasks.length})`}
         </Text>
         <Symbol name="chevron.right" size={14} color={theme.textTertiary} weight="bold" style={showCompleted ? styles.chevronOpen : undefined} />
       </PressableScale>
       {showCompleted && (
         <View>
-          {olderStruck.map((task) => (
+          {putAway.map((task) => (
             <View
               key={task.id}
               style={[styles.completedItem, { backgroundColor: theme.surface, borderColor: theme.separator, borderWidth: 1, borderRadius: theme.radiusCard }]}
@@ -505,8 +607,8 @@ export default function HomeScreen() {
   // A grey line of text that opens in place. No card, no stamps.
   const signalStruck = (
     <View>
-    {todayCards}
-    <View style={[styles.struckSection, todayStruck.length > 0 && styles.struckSectionTight]}>
+    {bottomCards}
+    <View style={[styles.struckSection, bottomStruck.length > 0 && styles.struckSectionTight]}>
       <PressableScale
         style={styles.struckLine}
         onPress={toggleCompleted}
@@ -517,14 +619,14 @@ export default function HomeScreen() {
         accessibilityState={{ expanded: showCompleted }}
       >
         <Text style={[styles.struckText, { color: theme.textTertiary }]} maxFontSizeMultiplier={1.3}>
-          {olderStruck.length > 0 ? `${olderStruck.length} struck earlier` : `${completedTasks.length} struck`}
+          {putAway.length > 0 ? `${putAway.length} struck earlier` : `${completedTasks.length} struck`}
           {stats.earned > 0 ? `  ·  ${stats.earned} collected` : ''}
         </Text>
         <Symbol name="chevron.right" size={11} color={theme.textTertiary} weight="bold" style={showCompleted ? styles.chevronOpen : undefined} />
       </PressableScale>
       {showCompleted && (
         <View>
-          {olderStruck.map((task) => (
+          {putAway.map((task) => (
             <View key={task.id} style={[styles.struckItem, { borderTopColor: theme.separator }]}>
               <View style={[styles.struckDot, { backgroundColor: theme.green }]} />
               <Text style={[styles.struckItemText, { color: theme.textTertiary }]} maxFontSizeMultiplier={1.3} numberOfLines={2}>
@@ -568,7 +670,7 @@ export default function HomeScreen() {
 
         <FlatList
           ref={listRef}
-          data={shownTasks}
+          data={rows}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
@@ -581,7 +683,8 @@ export default function HomeScreen() {
           onScrollToIndexFailed={(info) => {
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: true });
           }}
-          ListEmptyComponent={signal ? signalEmpty : classicEmpty}
+          ListHeaderComponent={clearOnTop}
+          ListEmptyComponent={emptyState}
           ListFooterComponent={completedTasks.length > 0 ? (signal ? signalStruck : classicStruck) : null}
         />
 
@@ -590,9 +693,13 @@ export default function HomeScreen() {
 
       {heldTask && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <GhostCard drag={drag} task={heldTask} index={heldIndex} settings={settings} />
+          <GhostCard drag={drag} task={heldTask} index={heldIndex} stop={feed.stops.get(heldTask.id)} settings={settings} />
         </View>
       )}
+
+      {bursts.map((b) => (
+        <StruckBurst key={b.key} frame={b.frame} colors={b.colors} />
+      ))}
 
       {toast}
       <CelebrationOverlay celebration={celebration} settings={celebrationSettings} onDismiss={dismissCelebration} />
@@ -820,9 +927,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Today's struck cards sit right under the route, a little apart from it.
+  // Struck cards sent to the bottom sit under the route, a little apart from it.
   todayStruck: {
     marginTop: 14,
+  },
+  // The board-clear card above the struck stops still standing in the list.
+  clearOnTop: {
+    marginBottom: 14,
   },
   // Signal struck line
   struckSection: {

@@ -100,9 +100,19 @@ export function completeTask(id: string, ink?: number[], pointsEarned?: number) 
 export function uncompleteTask(id: string) {
   setTasks((prev) =>
     prev.map((t) =>
-      t.id === id ? { ...t, completed: false, completedAt: undefined, ink: undefined, pointsEarned: undefined } : t,
+      t.id === id
+        ? { ...t, completed: false, completedAt: undefined, ink: undefined, pointsEarned: undefined, shelf: undefined }
+        : t,
     ),
   );
+}
+
+/**
+ * Send a struck stop to the bottom of the list, put it away behind the struck
+ * count, or (with nothing) stand it back where it was struck.
+ */
+export function shelveTask(id: string, shelf: Task['shelf']) {
+  setTasks((prev) => prev.map((t) => (t.id === id && t.completed && t.shelf !== shelf ? { ...t, shelf } : t)));
 }
 
 export function deleteTask(id: string) {
@@ -200,7 +210,8 @@ export function reorderTask(id: string, to: number) {
 /**
  * Reorder an open stop and, when tucking, hang it off the original at the
  * top of that stack — along with every other supporter already there.
- * `to` counts rows as shown, so folded steps don't take a slot.
+ * `to` counts rows as shown: folded steps don't take a slot, and struck stops
+ * still standing in the list do.
  */
 export function dropInList(id: string, to: number, intent: ListDropIntent): ListDropResult {
   const { tasks, result } = applyShownDrop(state.tasks, id, to, intent);
@@ -322,6 +333,7 @@ export function useTasks() {
       addTask,
       completeTask,
       uncompleteTask,
+      shelveTask,
       deleteTask,
       restoreTask,
       editTask,

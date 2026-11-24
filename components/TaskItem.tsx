@@ -36,9 +36,13 @@ import { DragState, slotFor, settleOffset, ghostDx, TUCK_DX, INDENT } from '../l
 
 // Past the threshold the card resists, like pulling against a rubber band.
 const OVERDRAG_RESISTANCE = 0.22;
-// Pause between the finger lifting and the card folding away. Long enough to
-// see what you did; short enough that the list keeps moving.
+// Pause between the finger lifting and the stop counting as struck. Long
+// enough to see what you did; short enough that the list keeps moving.
 const HOLD_AFTER_STRIKE = 420;
+// The struck card that takes this row's place is drawn this faint; easing to
+// the same values first means the swap doesn't show.
+const STRUCK_CARD_OPACITY = 0.82;
+const STRUCK_TEXT_OPACITY = 0.58;
 const CARD_MARGIN = 4;
 
 // How much of the card the mark has to cross before lifting counts. A single
@@ -74,10 +78,12 @@ export type DropIntent = 'move' | 'tuck' | 'untuck';
 interface TaskItemProps {
   task: Task;
   settings: Settings;
-  /** Position in the list; Signal shows it as a stop number. */
+  /** Row in the list as shown; the drag works in these. */
   index?: number;
-  /** Open stops in the list; bounds the drag. */
+  /** Rows in the list as shown; bounds the drag. */
   count?: number;
+  /** Stop number, counting open stops only. Signal shows it on the bullet. */
+  stop?: number;
   /** Shared drag bookkeeping; without it, hold just opens the stop. */
   drag?: DragState;
   /** Card lifted (id) or put down (null). The list raises the held cell. */
@@ -89,7 +95,7 @@ interface TaskItemProps {
   reduceMotion?: boolean;
   /** Fired the instant the mark lands (sound/haptics belong here). */
   onStrike?: (id: string) => void;
-  /** Fired after the card has fully collapsed and can be removed from the list. */
+  /** Fired a beat after the mark lands. The card stays put; the list swaps in the struck one. */
   onComplete: (id: string, size: TaskSize, ink?: number[]) => void;
   onDelete: (id: string) => void;
   /** Open stops this one comes after (texts), shown as a quiet hint. */
@@ -107,6 +113,7 @@ function TaskItemInner({
   settings,
   index = 0,
   count = 1,
+  stop = index + 1,
   drag,
   onHold,
   onDrop,
@@ -293,7 +300,7 @@ function TaskItemInner({
   };
 
   // The finger lifts with enough on the page: the mark stays, the words
-  // recede, and after a beat the card folds out of the list.
+  // recede, and the card stands where it was, struck.
   const land = () => {
     'worklet';
     const cw = cardWidth.value || 1;
@@ -306,8 +313,14 @@ function TaskItemInner({
     }
     runOnJS(keepInk)(out);
     runOnJS(fireStrike)();
-    textOpacity.value = withTiming(0.3, { duration: 220 });
-    collapseOut(HOLD_AFTER_STRIKE, fireComplete);
+    textOpacity.value = withTiming(STRUCK_TEXT_OPACITY, { duration: 220 });
+    const fade = 160;
+    cardOpacity.value = withDelay(
+      HOLD_AFTER_STRIKE - fade,
+      withTiming(STRUCK_CARD_OPACITY, { duration: fade }, (finished) => {
+        if (finished) runOnJS(fireComplete)();
+      }),
+    );
   };
 
   // Not enough: the ink lifts back off the page.
@@ -704,7 +717,7 @@ function TaskItemInner({
     ? onPaint!
     : struck
       ? theme.green
-      : index === 0
+      : stop === 1
         ? theme.blue
         : theme.text;
   const bulletInk = painted
@@ -713,7 +726,7 @@ function TaskItemInner({
       : paint!
     : struck
       ? '#fff'
-      : theme.isDark && index !== 0
+      : theme.isDark && stop !== 1
         ? theme.bg
         : '#fff';
   const inkColor = painted ? onPaint! : theme.accent;
@@ -727,8 +740,7 @@ function TaskItemInner({
     size === 'xl' && styles.taskTextMassive,
   ];
 
-  // A stop that waits on another steps in under it. Keep the indent through
-  // the strike hold so the card doesn't jump sideways as it folds away.
+  // A stop that waits on another steps in under it.
   const indented = Boolean(upstream && upstream.length > 0);
 
   return (
@@ -797,7 +809,7 @@ function TaskItemInner({
                 disabled={struck}
                 hitSlop={10}
                 accessibilityRole="button"
-                accessibilityLabel={`Strike stop ${index + 1}`}
+                accessibilityLabel={`Strike stop ${stop}`}
                 style={({ pressed }) => [
                   styles.bullet,
                   big && styles.bulletBig,
@@ -805,9 +817,13 @@ function TaskItemInner({
                   { backgroundColor: bulletColor, transform: [{ scale: pressed ? 0.88 : 1 }] },
                 ]}
               >
-                <Text style={[styles.bulletText, big && styles.bulletTextBig, { color: bulletInk }]} allowFontScaling={false}>
-                  {index + 1}
-                </Text>
+                {struck ? (
+                  <Symbol name="checkmark" size={big ? 15 : 12} color={bulletInk} weight="heavy" />
+                ) : (
+                  <Text style={[styles.bulletText, big && styles.bulletTextBig, { color: bulletInk }]} allowFontScaling={false}>
+                    {stop}
+                  </Text>
+                )}
               </Pressable>
             )}
 
@@ -815,7 +831,8 @@ function TaskItemInner({
               <Text style={textStyle} numberOfLines={big ? 4 : 3} maxFontSizeMultiplier={1.3}>
                 {task.text}
               </Text>
-              {upstream && upstream.length > 0 && !struck && (
+              {/* The small print stays through the strike so the card keeps its height. */}
+              {upstream && upstream.length > 0 && (
                 <Text
                   style={[styles.upstream, painted ? { color: onPaint!, opacity: 0.8 } : { color: theme.textTertiary }]}
                   numberOfLines={1}
@@ -825,7 +842,7 @@ function TaskItemInner({
                   {upstream.length > 1 ? ` +${upstream.length - 1}` : ''}
                 </Text>
               )}
-              {(task.due || task.url) && !struck && (
+              {(task.due || task.url) && (
                 <Text
                   style={[styles.upstream, painted ? { color: onPaint!, opacity: 0.8 } : { color: theme.textTertiary }]}
                   numberOfLines={1}

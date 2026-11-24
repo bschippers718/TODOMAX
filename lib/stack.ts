@@ -99,23 +99,79 @@ function flattenSupporters(open: Task[], parentId: string): Task[] {
   });
 }
 
+/** Local midnight at the start of the day `now` falls in. */
+export function startOfDay(now = Date.now()): number {
+  return new Date(now).setHours(0, 0, 0, 0);
+}
+
 /**
- * How the open list reads with folded stacks: the rows still shown, and how
- * many steps hang under each original that has any.
+ * A struck stop still standing where it was struck: struck today and not
+ * sent anywhere since. Yesterday's fold behind the struck count on their own.
  */
-export function foldStacks(open: Task[]): { visible: Task[]; steps: Map<string, number> } {
+export function struckInPlace(t: Task, dayStart: number): boolean {
+  return t.completed && !t.shelf && (t.completedAt ?? 0) >= dayStart;
+}
+
+export interface Feed {
+  /** The list as shown, top to bottom: open stops, and struck ones still in place. */
+  rows: Task[];
+  /** Open steps hanging under each original that has any. */
+  steps: Map<string, number>;
+  /** Stop number (1-based) of each open row shown. */
+  stops: Map<string, number>;
+  /** Struck rows still sitting under the stop they were a step of. */
+  stepped: Set<string>;
+}
+
+/**
+ * How the list reads. Stacks are worked out among the open stops, so a
+ * struck one never holds a stack together or apart; it just keeps its place
+ * in the order. Steps of a folded stop are left out, struck or not.
+ */
+export function buildFeed(tasks: Task[], dayStart: number): Feed {
+  const open = tasks.filter((t) => !t.completed);
+  const originalOf = new Map<string, Task>();
   const steps = new Map<string, number>();
-  const visible: Task[] = [];
-  for (let i = 0; i < open.length; i++) {
+  open.forEach((t, i) => {
     const original = stackOriginal(open, i);
-    if (original.id === open[i].id) {
-      visible.push(open[i]);
-      continue;
-    }
-    steps.set(original.id, (steps.get(original.id) ?? 0) + 1);
-    if (!original.collapsed) visible.push(open[i]);
+    originalOf.set(t.id, original);
+    if (original.id !== t.id) steps.set(original.id, (steps.get(original.id) ?? 0) + 1);
+  });
+
+  // The next open stop after each position, to tell when a struck row sits
+  // in the middle of a stack rather than after it.
+  const nextOpen: (Task | undefined)[] = new Array(tasks.length);
+  let upcoming: Task | undefined;
+  for (let i = tasks.length - 1; i >= 0; i--) {
+    nextOpen[i] = upcoming;
+    if (!tasks[i].completed) upcoming = tasks[i];
   }
-  return { visible, steps };
+
+  const rows: Task[] = [];
+  const stops = new Map<string, number>();
+  const stepped = new Set<string>();
+  let above: Task | undefined;
+  tasks.forEach((t, i) => {
+    if (!t.completed) {
+      above = t;
+      const original = originalOf.get(t.id)!;
+      if (original.id !== t.id && original.collapsed) return;
+      rows.push(t);
+      stops.set(t.id, stops.size + 1);
+      return;
+    }
+    if (!struckInPlace(t, dayStart)) return;
+    const stack = above ? originalOf.get(above.id)! : undefined;
+    const belongs = Boolean(stack && t.after?.includes(stack.id));
+    const next = nextOpen[i];
+    const between = Boolean(stack && next && next.id !== stack.id && originalOf.get(next.id)!.id === stack.id);
+    // Folded away with the rest of the stack. A stop with no open steps left
+    // has no fold control, so its struck steps always show.
+    if (stack?.collapsed && (belongs || between) && (steps.get(stack.id) ?? 0) > 0) return;
+    if (belongs) stepped.add(t.id);
+    rows.push(t);
+  });
+  return { rows, steps, stops, stepped };
 }
 
 function writeOpen(tasks: Task[], open: Task[]): Task[] {
@@ -124,32 +180,28 @@ function writeOpen(tasks: Task[], open: Task[]): Task[] {
 }
 
 /**
- * Drop an open stop at `to` among the open stops.
- * Tuck joins the original at the top of that stack, so several supporters
- * can hang off one stop. A plain move only forgets the link once the stop
- * leaves that group.
+ * The stop `id` has just been put down in `reordered`. Work out what that
+ * means for its links. Tuck joins the original at the top of the stack above,
+ * so several supporters can hang off one stop. A plain move only forgets the
+ * link once the stop leaves that group.
  */
-export function applyListDrop(tasks: Task[], id: string, to: number, intent: ListDropIntent): { tasks: Task[]; result: ListDropResult } {
-  const open = tasks.filter((t) => !t.completed);
-  const from = open.findIndex((t) => t.id === id);
-  if (from < 0) return { tasks, result: { kind: 'moved' } };
-  const target = Math.max(0, Math.min(to, open.length - 1));
-  const next = [...open];
-  const [moved] = next.splice(from, 1);
-  next.splice(target, 0, moved);
+function settleLinks(tasks: Task[], reordered: Task[], id: string, intent: ListDropIntent): { tasks: Task[]; result: ListDropResult } {
+  const next = reordered.filter((t) => !t.completed);
   const at = next.findIndex((t) => t.id === id);
+  const moved = next[at];
+  const write = (open: Task[]) => writeOpen(reordered, open);
 
   if (intent === 'untuck') {
     const cleared = next.map((t) => (t.id === id && t.after?.length ? { ...t, after: undefined } : t));
-    return { tasks: writeOpen(tasks, cleared), result: { kind: 'untucked' } };
+    return { tasks: write(cleared), result: { kind: 'untucked' } };
   }
 
   if (intent === 'tuck') {
-    if (at === 0) return { tasks: writeOpen(tasks, next), result: { kind: 'nothing-above' } };
+    if (at === 0) return { tasks: reordered, result: { kind: 'nothing-above' } };
     const original = stackOriginal(next, at - 1);
-    if (original.id === id) return { tasks: writeOpen(tasks, next), result: { kind: 'nothing-above' } };
+    if (original.id === id) return { tasks: reordered, result: { kind: 'nothing-above' } };
     if (reaches(next, original.id, id)) {
-      return { tasks: writeOpen(tasks, next), result: { kind: 'refused', parent: original.text } };
+      return { tasks: reordered, result: { kind: 'refused', parent: original.text } };
     }
     const pointed = next.map((t) => {
       if (t.id === id) return { ...t, after: [original.id, ...(t.after ?? []).filter((a) => a !== original.id)] };
@@ -167,49 +219,49 @@ export function applyListDrop(tasks: Task[], id: string, to: number, intent: Lis
     const flattened = flat.some((t, n) => t !== pointed[n]);
     const same = !flattened && before.length === after.length && before.every((a, n) => a === after[n]);
     return {
-      tasks: writeOpen(tasks, flat),
+      // Tucking into a folded stack opens it, so the stop doesn't vanish.
+      tasks: write(flat).map((t) => (t.id === original.id && t.collapsed ? { ...t, collapsed: undefined } : t)),
       result: same ? { kind: 'kept' } : { kind: 'tucked', parent: original.text },
     };
   }
 
   if (moved.after?.length && !stillSupporting(next, at)) {
     const cleared = next.map((t) => (t.id === id ? { ...t, after: undefined } : t));
-    return { tasks: writeOpen(tasks, cleared), result: { kind: 'moved' } };
+    return { tasks: write(cleared), result: { kind: 'moved' } };
   }
-  if (from === target) return { tasks, result: { kind: 'moved' } };
-  return { tasks: writeOpen(tasks, next), result: { kind: 'moved' } };
+  const unchanged = reordered.every((t, i) => t === tasks[i]);
+  return { tasks: unchanged ? tasks : reordered, result: { kind: 'moved' } };
 }
 
 /**
- * A drop in the list as it's shown, folded stacks and all. `to` counts shown
- * rows. A folded original travels with its steps; landing under a folded
- * stack lands after its last step, and tucking into one opens it.
+ * A drop in the list as it's shown: folded stacks, struck stops and all.
+ * `to` counts shown rows, so the stop lands exactly where the drag left it.
+ * A folded original travels with its steps, and landing under a folded stack
+ * lands after its last step.
  */
-export function applyShownDrop(tasks: Task[], id: string, to: number, intent: ListDropIntent): { tasks: Task[]; result: ListDropResult } {
-  const open = tasks.filter((t) => !t.completed);
-  const { visible } = foldStacks(open);
-  if (visible.length === open.length) return applyListDrop(tasks, id, to, intent);
+export function applyShownDrop(
+  tasks: Task[],
+  id: string,
+  to: number,
+  intent: ListDropIntent,
+  dayStart = startOfDay(),
+): { tasks: Task[]; result: ListDropResult } {
+  const from = tasks.findIndex((t) => t.id === id);
+  if (from < 0 || tasks[from].completed) return { tasks, result: { kind: 'moved' } };
+  const { rows } = buildFeed(tasks, dayStart);
+  const shown = new Set(rows.map((t) => t.id));
+  if (!shown.has(id)) return { tasks, result: { kind: 'moved' } };
 
-  const from = open.findIndex((t) => t.id === id);
-  if (from < 0) return { tasks, result: { kind: 'moved' } };
-  const shown = new Set(visible.map((t) => t.id));
+  // Everything between this row and the next one shown is folded under it.
   let end = from + 1;
-  while (end < open.length && !shown.has(open[end].id)) end++;
-  const block = open.slice(from, end);
-  const rest = [...open.slice(0, from), ...open.slice(end)];
+  while (end < tasks.length && !shown.has(tasks[end].id)) end++;
+  const block = tasks.slice(from, end);
+  const rest = [...tasks.slice(0, from), ...tasks.slice(end)];
 
-  const others = visible.filter((t) => t.id !== id);
+  const others = rows.filter((t) => t.id !== id);
   const slot = Math.max(0, Math.min(to, others.length));
   const at = slot < others.length ? rest.findIndex((t) => t.id === others[slot].id) : rest.length;
-  const next = [...rest.slice(0, at), ...block, ...rest.slice(at)];
-  const reordered = writeOpen(tasks, next);
+  const reordered = [...rest.slice(0, at), ...block, ...rest.slice(at)];
 
-  const { tasks: out, result } = applyListDrop(reordered, id, at, intent);
-  if (result.kind !== 'tucked') return { tasks: out, result };
-  const outOpen = out.filter((t) => !t.completed);
-  const original = stackOriginal(outOpen, outOpen.findIndex((t) => t.id === id));
-  return {
-    tasks: out.map((t) => (t.id === original.id && t.collapsed ? { ...t, collapsed: undefined } : t)),
-    result,
-  };
+  return settleLinks(tasks, reordered, id, intent);
 }
