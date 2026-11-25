@@ -33,8 +33,9 @@ export interface Task {
   pointsEarned?: number;
   /**
    * Where a struck stop went after the strike. Unset, it stays in the list
-   * where it was struck. `bottom` sits under the open stops; `away` is out of
-   * the feed, behind the struck count.
+   * where it was struck. `bottom` is the done pile under the open stops.
+   * `away` is behind the struck count; nothing sets it any more, but build
+   * 10 did, so it's still read.
    */
   shelf?: 'bottom' | 'away';
 }

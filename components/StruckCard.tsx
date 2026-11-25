@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityActionEvent, LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Task, taskSize, isBig } from '../lib/types';
 import { useTheme } from '../lib/theme';
@@ -16,27 +16,12 @@ const PEN_W = { signal: 5, classic: 6 };
 const SPRING_SHIFT = { damping: 22, stiffness: 280, mass: 0.7 };
 // Faint enough to read as done, strong enough to still read.
 const STRUCK_TEXT_OPACITY = 0.58;
-/** How long the card takes to go once it's blown up; the list closes up after. */
-export const BLOW_UP_MS = 130;
-
-/** Where a card sits on screen, for drawing the pieces it breaks into. */
-export interface CardFrame {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
 
 interface Props {
   task: Task;
   /** Tap puts the stop back on the route. */
   onRestore?: (id: string) => void;
-  /** Sends it under the open stops. Leave out where it's already there. */
-  onBottom?: (id: string) => void;
-  /** Blows it up: out of the list. Gets the card's place on screen. */
-  onBlowUp?: (id: string, frame: CardFrame | null) => void;
   hapticsEnabled?: boolean;
-  reduceMotion?: boolean;
   /** Struck while tucked under the stop above; stays stepped in. */
   indented?: boolean;
   /** In the list proper: its row there, and the drag it makes room for. */
@@ -51,10 +36,7 @@ interface Props {
 function StruckCardInner({
   task,
   onRestore,
-  onBottom,
-  onBlowUp,
   hapticsEnabled = true,
-  reduceMotion = false,
   indented = false,
   drag,
   index = 0,
@@ -64,7 +46,6 @@ function StruckCardInner({
   const size = taskSize(task);
   const big = isBig(size);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const rowRef = useRef<View>(null);
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -95,7 +76,6 @@ function StruckCardInner({
   useEffect(() => register(lastHeight.current), [register]);
 
   // Step aside while a held card passes, like any other row.
-  const going = useSharedValue(0);
   const rowStyle = useAnimatedStyle(() => {
     let dy = 0;
     if (drag && drag.id.value !== '') {
@@ -107,10 +87,7 @@ function StruckCardInner({
       else if (to <= index && index < from) shift = gap;
       dy = withSpring(shift, SPRING_SHIFT);
     }
-    return {
-      opacity: 0.82 * (1 - going.value),
-      transform: [{ translateY: dy }, { scale: 1 + going.value * 0.05 }],
-    };
+    return { transform: [{ translateY: dy }] };
   });
 
   const paint = task.line ? lineColor(task.line, theme) : null;
@@ -125,45 +102,8 @@ function StruckCardInner({
     onRestore(task.id);
   }, [onRestore, hapticsEnabled, task.id]);
 
-  const sendDown = useCallback(() => {
-    if (!onBottom) return;
-    if (hapticsEnabled) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    onBottom(task.id);
-  }, [onBottom, hapticsEnabled, task.id]);
-
-  // One blow-up per card, however many times the button is hit.
-  const blown = useRef(false);
-  const blowUp = useCallback(() => {
-    if (!onBlowUp || blown.current) return;
-    blown.current = true;
-    if (hapticsEnabled) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-    if (reduceMotion || !rowRef.current) {
-      onBlowUp(task.id, null);
-      return;
-    }
-    rowRef.current.measureInWindow((x, y, width, height) => {
-      going.value = withTiming(1, { duration: BLOW_UP_MS, easing: Easing.out(Easing.quad) });
-      onBlowUp(task.id, width > 0 && height > 0 ? { x, y, width, height } : null);
-    });
-  }, [onBlowUp, hapticsEnabled, reduceMotion, task.id, going]);
-
-  const onAccessibilityAction = useCallback(
-    (e: AccessibilityActionEvent) => {
-      if (e.nativeEvent.actionName === 'bottom') sendDown();
-      else if (e.nativeEvent.actionName === 'blowUp') blowUp();
-    },
-    [sendDown, blowUp],
-  );
-
-  const chip = {
-    backgroundColor: paint ? 'rgba(0,0,0,0.14)' : theme.surfaceSoft,
-    borderRadius: theme.radiusTag,
-  };
-  const chipInk = paint ? onPaint! : theme.textSecondary;
-  const hasActions = Boolean(onBottom || onBlowUp);
-
   return (
-    <Animated.View ref={rowRef} collapsable={false} style={[styles.container, indented && styles.indented, rowStyle]}>
+    <Animated.View style={[styles.container, indented && styles.indented, rowStyle]}>
       <PressableScale
         onPress={restore}
         onLayout={onCardLayout}
@@ -173,11 +113,6 @@ function StruckCardInner({
         accessibilityRole="button"
         accessibilityLabel={`Struck: ${task.text}`}
         accessibilityHint={onRestore ? 'Double tap to put it back on the route' : undefined}
-        accessibilityActions={[
-          ...(onBottom ? [{ name: 'bottom', label: 'Send to the bottom' }] : []),
-          ...(onBlowUp ? [{ name: 'blowUp', label: 'Blow it up' }] : []),
-        ]}
-        onAccessibilityAction={onAccessibilityAction}
         style={[
           styles.card,
           size === 's' ? styles.cardSmall : styles.cardRegular,
@@ -211,7 +146,6 @@ function StruckCardInner({
               size === 's' && styles.textSmall,
               big && styles.textBig,
               size === 'xl' && styles.textMassive,
-              hasActions && styles.textBesideActions,
             ]}
             numberOfLines={big ? 4 : 3}
             maxFontSizeMultiplier={1.3}
@@ -219,31 +153,6 @@ function StruckCardInner({
             {task.text}
           </Text>
           <StaticInk ink={ink} width={box.w} height={box.h} color={inkColor} square={signal} opacity={0.9} />
-          {/* After the ink, so the line you drew runs behind the buttons. */}
-          {hasActions && (
-            <View style={styles.actions}>
-              {onBottom && (
-                <Pressable
-                  onPress={sendDown}
-                  hitSlop={{ top: 12, bottom: 12, left: 10, right: 2 }}
-                  accessible={false}
-                  style={({ pressed }) => [styles.chip, chip, { opacity: pressed ? 0.55 : 1 }]}
-                >
-                  <Symbol name="arrow.down.to.line" size={13} color={chipInk} weight="bold" />
-                </Pressable>
-              )}
-              {onBlowUp && (
-                <Pressable
-                  onPress={blowUp}
-                  hitSlop={{ top: 12, bottom: 12, left: 2, right: 12 }}
-                  accessible={false}
-                  style={({ pressed }) => [styles.chip, chip, { opacity: pressed ? 0.55 : 1 }]}
-                >
-                  <Symbol name="burst.fill" size={14} color={chipInk} weight="bold" />
-                </Pressable>
-              )}
-            </View>
-          )}
         </View>
       </PressableScale>
     </Animated.View>
@@ -346,24 +255,5 @@ const styles = StyleSheet.create({
     fontSize: 28,
     lineHeight: 32,
     letterSpacing: -0.9,
-  },
-  textBesideActions: {
-    paddingRight: 2,
-  },
-  actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    // Out into the card's own gutter, so they take as little of the line
-    // from the words as they can.
-    marginRight: -8,
-    // The buttons never make the card taller than the live one.
-    marginVertical: -6,
-  },
-  chip: {
-    width: 26,
-    height: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

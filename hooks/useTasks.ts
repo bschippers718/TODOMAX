@@ -108,11 +108,12 @@ export function uncompleteTask(id: string) {
 }
 
 /**
- * Send a struck stop to the bottom of the list, put it away behind the struck
- * count, or (with nothing) stand it back where it was struck.
+ * Move struck stops down to the done pile under the open stops, or (with
+ * nothing) stand them back where they were struck.
  */
-export function shelveTask(id: string, shelf: Task['shelf']) {
-  setTasks((prev) => prev.map((t) => (t.id === id && t.completed && t.shelf !== shelf ? { ...t, shelf } : t)));
+export function shelveTasks(ids: string[], shelf: Task['shelf']) {
+  const which = new Set(ids);
+  setTasks((prev) => prev.map((t) => (which.has(t.id) && t.completed && t.shelf !== shelf ? { ...t, shelf } : t)));
 }
 
 export function deleteTask(id: string) {
@@ -333,7 +334,7 @@ export function useTasks() {
       addTask,
       completeTask,
       uncompleteTask,
-      shelveTask,
+      shelveTasks,
       deleteTask,
       restoreTask,
       editTask,

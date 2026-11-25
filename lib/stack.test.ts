@@ -44,7 +44,7 @@ const drop = (tasks: Task[], id: string, to: number, intent: 'move' | 'tuck' | '
 assert(struckInPlace(stop('a', { struck: 'today' }), day), 'struck today, not sent anywhere: stays in place');
 assert(!struckInPlace(stop('a', { struck: 'yesterday' }), day), "yesterday's strike does not stay in place");
 assert(!struckInPlace(stop('a', { struck: 'today', shelf: 'bottom' }), day), 'sent to the bottom: not in place');
-assert(!struckInPlace(stop('a', { struck: 'today', shelf: 'away' }), day), 'blown up: not in place');
+assert(!struckInPlace(stop('a', { struck: 'today', shelf: 'away' }), day), 'put away behind the count: not in place');
 assert(!struckInPlace(stop('a'), day), 'an open stop is not a struck one');
 
 {
