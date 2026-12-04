@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Task, TaskSize, LineId, generateId } from '../lib/types';
-import { applyShownDrop, inheritLines, paintStack, ListDropIntent, ListDropResult } from '../lib/stack';
+import { applyShownDrop, clearStruck, inheritLines, paintStack, ListDropIntent, ListDropResult } from '../lib/stack';
 import { loadJSON, saveJSON, KEYS } from '../lib/storage';
 
 /**
@@ -304,13 +304,9 @@ export function replaceTasks(next: Task[]) {
   setTasks(() => next);
 }
 
-export function clearCompleted() {
-  setTasks((prev) => {
-    const gone = new Set(prev.filter((t) => t.completed).map((t) => t.id));
-    return prev
-      .filter((t) => !t.completed)
-      .map((t) => (t.after?.some((a) => gone.has(a)) ? { ...t, after: t.after.filter((a) => !gone.has(a)) } : t));
-  });
+/** Delete struck stops for good: the ones named, or every one. */
+export function clearCompleted(ids?: string[]) {
+  setTasks((prev) => clearStruck(prev, ids));
 }
 
 // ---- Hook -----------------------------------------------------------------

@@ -198,6 +198,9 @@ export function buildFeed(tasks: Task[], dayStart: number, showDone = true): Fee
       last = i;
     }
     end = Math.max(end, last + 1);
+    // Whatever is out of sight right after the block goes too, so a row not
+    // on screen always keeps its place under the row above it.
+    while (end < tasks.length && !shown.has(tasks[end].id)) end++;
     ends.set(t.id, end);
     let span = 0;
     for (let i = from; i < end; i++) if (shown.has(tasks[i].id)) span++;
@@ -232,7 +235,9 @@ function settleLinks(tasks: Task[], reordered: Task[], id: string, intent: ListD
     if (at === 0) return { tasks: reordered, result: { kind: 'nothing-above' } };
     const original = stackOriginal(next, at - 1);
     if (original.id === id) return { tasks: reordered, result: { kind: 'nothing-above' } };
-    if (reaches(next, original.id, id)) {
+    // Walk every stop, struck ones too: a struck stop in the middle of a
+    // chain still closes a loop, and would deadlock the chain if restored.
+    if (reaches(reordered, original.id, id)) {
       return { tasks: reordered, result: { kind: 'refused', parent: original.text } };
     }
     const pointed = next.map((t) => {
@@ -301,6 +306,23 @@ export function applyShownDrop(
   const reordered = [...rest.slice(0, at), ...block, ...rest.slice(at)];
 
   return settleLinks(tasks, reordered, id, intent);
+}
+
+/**
+ * Throw struck stops away for good: the ones named, or all of them. Open
+ * stops that were waiting on one stop waiting on it.
+ */
+export function clearStruck(tasks: Task[], ids?: string[]): Task[] {
+  const named = ids ? new Set(ids) : null;
+  const gone = new Set(tasks.filter((t) => t.completed && (!named || named.has(t.id))).map((t) => t.id));
+  if (!gone.size) return tasks;
+  return tasks
+    .filter((t) => !gone.has(t.id))
+    .map((t) => {
+      if (!t.after?.some((a) => gone.has(a))) return t;
+      const after = t.after.filter((a) => !gone.has(a));
+      return { ...t, after: after.length ? after : undefined };
+    });
 }
 
 function withLine(t: Task, line: LineId | undefined): Task {

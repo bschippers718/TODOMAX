@@ -1,7 +1,7 @@
 /**
  * Run: npx tsx lib/stack.test.ts
  */
-import { applyShownDrop, buildFeed, inheritLines, paintStack, startOfDay, struckInPlace } from './stack';
+import { applyShownDrop, buildFeed, clearStruck, inheritLines, paintStack, startOfDay, struckInPlace } from './stack';
 import { Task } from './types';
 
 let failed = 0;
@@ -288,6 +288,45 @@ assert(!struckInPlace(stop('a'), day), 'an open stop is not a struck one');
   const out = inheritLines(tasks);
   same(out.map((t) => t.line), ['orange', 'orange', 'blue', undefined, undefined, undefined, undefined], 'old lists: plain open steps take their stop\'s colour; nothing else moves');
   assert(inheritLines(out) === out, 'and a second pass changes nothing');
+}
+
+// ---- Found by the random lists in stack.fuzz.test.ts --------------------------
+
+{
+  // Rows out of sight after a stack (minimised, or struck before today)
+  // belong to the block above them, so a drop back in place is a no-op.
+  const tasks = [stop('a'), stop('b', { after: ['a'] }), stop('x', { struck: 'today' }), stop('o', { struck: 'yesterday' }), stop('c')];
+  assert(applyShownDrop(tasks, 'a', 0, 'move', day, false).tasks === tasks, 'minimised: a stack put back where it was leaves the list alone');
+  assert(applyShownDrop(tasks, 'a', 0, 'move', day, true).tasks === tasks, 'shown: the same, with a struck-earlier stop after the stack');
+  same(ids(applyShownDrop(tasks, 'a', 1, 'move', day, false).tasks), 'c a b x o', 'minimised: struck stops after a stack move with it');
+  same(ids(applyShownDrop(tasks, 'b', 2, 'move', day, false).tasks), 'a c b x o', 'and with the step, if only the step moves');
+  same(ids(applyShownDrop(tasks, 'c', 0, 'move', day, false).tasks), 'c a b x o', 'a stop moved up lands above the block, not inside it');
+  const tail = [stop('a'), stop('b'), stop('x', { struck: 'today' })];
+  assert(applyShownDrop(tail, 'b', 1, 'tuck', day, false).tasks.map((t) => t.id).join(' ') === 'a b x', 'minimised: tucking in place keeps a struck stop at the end where it was');
+}
+
+{
+  // c is struck, waits on a, and d waits on c. Tucking a under d would make
+  // a loop the moment c is put back.
+  const tasks = [stop('a'), stop('c', { after: ['a'], struck: 'today' }), stop('d', { after: ['c'] })];
+  const out = applyShownDrop(tasks, 'a', 2, 'tuck', day);
+  same(out.result.kind, 'refused', 'a tuck that would loop through a struck stop is refused');
+  assert(!out.tasks.find((t) => t.id === 'a')!.after, 'and leaves no link behind');
+}
+
+// ---- Clear struck ---------------------------------------------------------------
+
+{
+  const tasks = [stop('a'), stop('x', { struck: 'today' }), stop('b', { after: ['x', 'a'] }), stop('o', { struck: 'yesterday' }), stop('c', { after: ['o'] }), stop('w', { struck: 'today', shelf: 'away' })];
+  const earlier = clearStruck(tasks, ['o', 'w']);
+  same(ids(earlier), 'a x b c', 'clearing the struck-earlier list leaves today\'s done stop standing');
+  assert(!('after' in earlier[3]) || earlier[3].after === undefined, 'a stop that waited only on a cleared one waits on nothing');
+  same(earlier[2].after, ['x', 'a'], 'links to stops that stay are kept');
+  const all = clearStruck(tasks);
+  same(ids(all), 'a b c', 'with no list named, every struck stop goes');
+  same(all[1].after, ['a'], 'and links to them go too');
+  same(ids(clearStruck(tasks, ['a'])), ids(tasks), 'an open stop is never cleared, even if named');
+  assert(clearStruck(tasks, []) === tasks, 'nothing named: nothing changes');
 }
 
 if (failed) {

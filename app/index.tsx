@@ -171,11 +171,13 @@ export default function HomeScreen() {
     [addTask, reduceMotion],
   );
 
+  // Clears what the struck list under the count shows, and only that: done
+  // stops still standing in the list above are not in it, and stay.
   const handleClearCompleted = useCallback(() => {
     animateNextLayout(reduceMotion);
-    clearCompleted();
+    clearCompleted(putAway.map((t) => t.id));
     setShowCompleted(false);
-  }, [clearCompleted, reduceMotion]);
+  }, [clearCompleted, putAway, reduceMotion]);
 
   // A swipe is quick and the row is gone; give it a few seconds of regret.
   const tasksRef = useRef(tasks);
@@ -625,11 +627,14 @@ export default function HomeScreen() {
                 Collection ›
               </Text>
             </PressableScale>
-            <PressableScale style={styles.struckAction} onPress={handleClearCompleted} pressStyle="scale" hitSlop={8}>
-              <Text style={[styles.struckActionText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
-                Clear struck
-              </Text>
-            </PressableScale>
+            {/* Clears the list above it. Nothing listed, nothing to clear. */}
+            {putAway.length > 0 && (
+              <PressableScale style={styles.struckAction} onPress={handleClearCompleted} pressStyle="scale" hitSlop={8}>
+                <Text style={[styles.struckActionText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
+                  Clear struck
+                </Text>
+              </PressableScale>
+            )}
           </View>
         </View>
       )}
