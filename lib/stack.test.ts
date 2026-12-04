@@ -43,14 +43,14 @@ const drop = (tasks: Task[], id: string, to: number, intent: 'move' | 'tuck' | '
 
 assert(struckInPlace(stop('a', { struck: 'today' }), day), 'struck today, not sent anywhere: stays in place');
 assert(!struckInPlace(stop('a', { struck: 'yesterday' }), day), "yesterday's strike does not stay in place");
-assert(!struckInPlace(stop('a', { struck: 'today', shelf: 'bottom' }), day), 'sent to the bottom: not in place');
+assert(struckInPlace(stop('a', { struck: 'today', shelf: 'bottom' }), day), 'sent to the bottom by an older build: back in place');
 assert(!struckInPlace(stop('a', { struck: 'today', shelf: 'away' }), day), 'put away behind the count: not in place');
 assert(!struckInPlace(stop('a'), day), 'an open stop is not a struck one');
 
 {
   const tasks = [stop('a'), stop('b', { struck: 'today' }), stop('c'), stop('d', { struck: 'yesterday' }), stop('e', { struck: 'today', shelf: 'bottom' }), stop('f', { struck: 'today', shelf: 'away' }), stop('g')];
   const feed = buildFeed(tasks, day);
-  same(ids(feed.rows), 'a b c g', 'feed keeps a struck stop where it was; sent-away and older ones leave');
+  same(ids(feed.rows), 'a b c e g', 'feed keeps a struck stop where it was; put-away and older ones leave');
   same([...feed.stops], [['a', 1], ['c', 2], ['g', 3]], 'stop numbers count open stops only');
   same([...feed.stepped], [], 'a loose struck stop is not stepped in');
 }
@@ -59,6 +59,24 @@ assert(!struckInPlace(stop('a'), day), 'an open stop is not a struck one');
   const tasks = [stop('a', { struck: 'today' }), stop('b', { struck: 'today' })];
   same(rowsOf(tasks), 'a b', 'every stop struck: they all still stand in the list');
   same(buildFeed(tasks, day).stops.size, 0, 'and nothing has a stop number');
+}
+
+// ---- Minimised: struck stops take no rows -----------------------------------
+
+{
+  const tasks = [stop('a'), stop('x', { struck: 'today' }), stop('b'), stop('y', { struck: 'today' }), stop('c')];
+  const feed = buildFeed(tasks, day, false);
+  same(ids(feed.rows), 'a b c', 'minimised: only open stops are rows');
+  same([...feed.stops], [['a', 1], ['b', 2], ['c', 3]], 'and the stop numbers are the same as when they show');
+  same(ids(applyShownDrop(tasks, 'c', 1, 'move', day, false).tasks), 'a x c b y', 'a drop counts open rows only when struck ones are minimised');
+  same(ids(applyShownDrop(tasks, 'c', 1, 'move', day, true).tasks), 'a c x b y', 'and counts them when they show');
+  same(ids(applyShownDrop(tasks, 'a', 2, 'move', day, false).tasks), 'b y c a x', 'a hidden struck stop goes with the stop above it');
+
+  const stack = [stop('p'), stop('s1', { after: ['p'], struck: 'today' }), stop('s2', { after: ['p'] }), stop('z')];
+  const hidden = buildFeed(stack, day, false);
+  same(ids(hidden.rows), 'p s2 z', 'minimised: a struck step leaves its stack too');
+  same(hidden.spans.get('p'), 2, 'and the stack lifts as the rows that show');
+  same(ids(applyShownDrop(stack, 'p', 1, 'move', day, false).tasks), 'z p s1 s2', 'but still travels with it');
 }
 
 // ---- Stacks with struck steps ----------------------------------------------

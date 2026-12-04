@@ -105,11 +105,12 @@ export function startOfDay(now = Date.now()): number {
 }
 
 /**
- * A struck stop still standing where it was struck: struck today and not
- * sent anywhere since. Yesterday's fold behind the struck count on their own.
+ * A struck stop still standing where it was struck: struck today, and not
+ * put away by an older build. Yesterday's fold behind the struck count on
+ * their own.
  */
 export function struckInPlace(t: Task, dayStart: number): boolean {
-  return t.completed && !t.shelf && (t.completedAt ?? 0) >= dayStart;
+  return t.completed && t.shelf !== 'away' && (t.completedAt ?? 0) >= dayStart;
 }
 
 export interface Feed {
@@ -130,9 +131,10 @@ export interface Feed {
 /**
  * How the list reads. Stacks are worked out among the open stops, so a
  * struck one never holds a stack together or apart; it just keeps its place
- * in the order. Steps of a folded stop are left out, struck or not.
+ * in the order. Steps of a folded stop are left out, struck or not. With
+ * `showDone` off, struck stops are minimised: none of them take a row.
  */
-export function buildFeed(tasks: Task[], dayStart: number): Feed {
+export function buildFeed(tasks: Task[], dayStart: number, showDone = true): Feed {
   const open = tasks.filter((t) => !t.completed);
   const originalOf = new Map<string, Task>();
   const steps = new Map<string, number>();
@@ -164,7 +166,7 @@ export function buildFeed(tasks: Task[], dayStart: number): Feed {
       stops.set(t.id, stops.size + 1);
       return;
     }
-    if (!struckInPlace(t, dayStart)) return;
+    if (!showDone || !struckInPlace(t, dayStart)) return;
     const stack = above ? originalOf.get(above.id)! : undefined;
     const belongs = Boolean(stack && t.after?.includes(stack.id));
     const next = nextOpen[i];
@@ -281,10 +283,11 @@ export function applyShownDrop(
   to: number,
   intent: ListDropIntent,
   dayStart = startOfDay(),
+  showDone = true,
 ): { tasks: Task[]; result: ListDropResult } {
   const from = tasks.findIndex((t) => t.id === id);
   if (from < 0 || tasks[from].completed) return { tasks, result: { kind: 'moved' } };
-  const { rows, ends } = buildFeed(tasks, dayStart);
+  const { rows, ends } = buildFeed(tasks, dayStart, showDone);
   const end = ends.get(id);
   if (end === undefined) return { tasks, result: { kind: 'moved' } };
 

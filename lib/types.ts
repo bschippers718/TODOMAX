@@ -32,10 +32,9 @@ export interface Task {
   /** Points awarded when this stop was struck — used to claw back on restore. */
   pointsEarned?: number;
   /**
-   * Where a struck stop went after the strike. Unset, it stays in the list
-   * where it was struck. `bottom` is the done pile under the open stops.
-   * `away` is behind the struck count; nothing sets it any more, but build
-   * 10 did, so it's still read.
+   * Left by builds 10 to 13, which let a struck stop be sent somewhere.
+   * Nothing sets it now. `away` still keeps a stop behind the struck count;
+   * `bottom` is ignored, so those stand in the list like any other.
    */
   shelf?: 'bottom' | 'away';
 }
@@ -70,6 +69,8 @@ export interface Settings {
   quietHoursStart: 20 | 21 | 22 | 23;
   /** First-launch choices made. */
   onboarded: boolean;
+  /** Today's struck stops are minimised: out of the list, behind the struck count. */
+  hideDone: boolean;
   /**
    * Packs whose celebrations are in rotation. `null` means every owned pack.
    * Owning a pack and playing from it are separate: you can keep Game Day
@@ -87,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quietHoursEnabled: false,
   quietHoursStart: 21,
   onboarded: false,
+  hideDone: false,
   enabledPacks: null,
 };
 

@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Task, taskSize, isBig } from '../lib/types';
+import { Task } from '../lib/types';
 import { useTheme } from '../lib/theme';
 import { lineColor, onLineColor } from '../lib/lines';
 import { DragState, INDENT, stepAside, ridesAlong } from '../lib/dragList';
@@ -33,8 +33,9 @@ interface Props {
 }
 
 /**
- * A stop you've already struck, kept where you can see it. Same card as the
- * live one, painted the same, with the line you drew still on it.
+ * A stop you've already struck, kept where you can see it. The live card cut
+ * down to one small line, whatever size the stop was: painted the same, with
+ * the line you drew still on it, and plainly finished.
  */
 function StruckCardInner({
   task,
@@ -47,8 +48,6 @@ function StruckCardInner({
 }: Props) {
   const theme = useTheme();
   const signal = theme.isSignal;
-  const size = taskSize(task);
-  const big = isBig(size);
   const [box, setBox] = useState({ w: 0, h: 0 });
 
   const onLayout = useCallback((e: LayoutChangeEvent) => {
@@ -120,7 +119,6 @@ function StruckCardInner({
         accessibilityHint={onRestore ? 'Double tap to put it back on the route' : undefined}
         style={[
           styles.card,
-          size === 's' ? styles.cardSmall : styles.cardRegular,
           { borderRadius: theme.radiusCard, borderWidth: theme.borderWidth, borderColor: theme.cardBorder, backgroundColor: paint ?? theme.surface },
           signal && theme.shadowCard,
           signal && styles.cardSignal,
@@ -132,27 +130,21 @@ function StruckCardInner({
             styles.inner,
             { borderRadius: Math.max(0, theme.radiusCard - theme.borderWidth) },
             signal ? styles.innerSignal : styles.innerClassic,
-            size === 's' && styles.innerSmall,
-            big && styles.innerBig,
-            size === 'xl' && styles.innerMassive,
           ]}
         >
           {signal && (
-            <View style={[styles.bullet, big && styles.bulletBig, size === 'xl' && styles.bulletMassive, { backgroundColor: paint ? onPaint! : theme.green }]}>
-              <Symbol name="checkmark" size={big ? 15 : 12} color={paint ? theme.green : '#fff'} weight="heavy" />
+            <View style={[styles.bullet, { backgroundColor: paint ? onPaint! : theme.green }]}>
+              <Symbol name="checkmark" size={9} color={paint ? theme.green : '#fff'} weight="heavy" />
             </View>
           )}
           <Text
             style={[
               styles.text,
-              big ? (signal ? theme.fontDisplay : styles.textBigClassic) : theme.fontTask,
+              theme.fontTask,
               { color: textColor, opacity: STRUCK_TEXT_OPACITY },
-              signal && styles.textSignal,
-              size === 's' && styles.textSmall,
-              big && styles.textBig,
-              size === 'xl' && styles.textMassive,
+              styles.textCompact,
             ]}
-            numberOfLines={big ? 4 : 3}
+            numberOfLines={1}
             maxFontSizeMultiplier={1.3}
           >
             {task.text}
@@ -179,90 +171,41 @@ const styles = StyleSheet.create({
     marginLeft: INDENT,
   },
   card: {},
-  // Same floors as the live card, so a strike doesn't change the row's height.
-  cardRegular: {
-    minHeight: 58,
-  },
-  cardSmall: {
-    minHeight: 46,
-  },
   cardSignal: {
     marginRight: 4,
     marginBottom: 4,
   },
   inner: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'hidden',
   },
   innerClassic: {
     paddingHorizontal: 17,
-    paddingVertical: 15,
+    paddingVertical: 7,
   },
   innerSignal: {
     paddingLeft: 14,
     paddingRight: 16,
-    paddingVertical: 14,
+    paddingVertical: 6,
   },
-  innerSmall: {
-    paddingVertical: 9,
-  },
-  innerBig: {
-    minHeight: 100,
-    paddingVertical: 24,
-  },
-  innerMassive: {
-    minHeight: 128,
-    paddingVertical: 30,
-  },
+  // Sits where the live card's stop number did, so the words keep their column.
   bullet: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    marginRight: 14,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    marginLeft: 4,
+    marginRight: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bulletBig: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    marginRight: 12,
-    marginLeft: -2,
-  },
-  bulletMassive: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    marginRight: 14,
-    marginLeft: -4,
-  },
   text: {
     flex: 1,
-    fontSize: 17,
-    lineHeight: 22,
     paddingRight: 8,
   },
-  textSignal: {
-    fontSize: 16,
-    lineHeight: 21,
-  },
-  textSmall: {
-    fontSize: 15,
-    lineHeight: 19,
-  },
-  textBig: {
-    fontSize: 22,
-    lineHeight: 26,
-    letterSpacing: -0.6,
-  },
-  textBigClassic: {
-    fontWeight: '800',
-  },
-  textMassive: {
-    fontSize: 28,
-    lineHeight: 32,
-    letterSpacing: -0.9,
+  // After the theme's task font, so the size holds.
+  textCompact: {
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

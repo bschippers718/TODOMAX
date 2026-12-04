@@ -120,15 +120,6 @@ export function uncompleteTask(id: string) {
   );
 }
 
-/**
- * Move struck stops down to the done pile under the open stops, or (with
- * nothing) stand them back where they were struck.
- */
-export function shelveTasks(ids: string[], shelf: Task['shelf']) {
-  const which = new Set(ids);
-  setTasks((prev) => prev.map((t) => (which.has(t.id) && t.completed && t.shelf !== shelf ? { ...t, shelf } : t)));
-}
-
 export function deleteTask(id: string) {
   setTasks((prev) =>
     prev
@@ -224,10 +215,10 @@ export function reorderTask(id: string, to: number) {
  * top of that stack — along with every other supporter already there. A
  * stop takes its own steps with it. `to` counts rows as shown once the stop
  * and its steps are lifted out: folded steps don't take a slot, and struck
- * stops still standing in the list do.
+ * stops still standing in the list do (pass `showDone` as the list has it).
  */
-export function dropInList(id: string, to: number, intent: ListDropIntent): ListDropResult {
-  const { tasks, result } = applyShownDrop(state.tasks, id, to, intent);
+export function dropInList(id: string, to: number, intent: ListDropIntent, showDone = true): ListDropResult {
+  const { tasks, result } = applyShownDrop(state.tasks, id, to, intent, undefined, showDone);
   if (tasks !== state.tasks) setTasks(() => tasks);
   return result;
 }
@@ -346,7 +337,6 @@ export function useTasks() {
       addTask,
       completeTask,
       uncompleteTask,
-      shelveTasks,
       deleteTask,
       restoreTask,
       editTask,

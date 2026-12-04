@@ -92,7 +92,6 @@ export default function HomeScreen() {
     loaded,
     addTask,
     uncompleteTask,
-    shelveTasks,
     deleteTask,
     restoreTask,
     dropInList,
@@ -100,7 +99,7 @@ export default function HomeScreen() {
     clearCompleted,
     replaceTasks,
   } = useTasks();
-  const { settings: rawSettings, loaded: settingsLoaded } = useSettings();
+  const { settings: rawSettings, updateSetting, loaded: settingsLoaded } = useSettings();
   const {
     settings,
     reduceMotion,
@@ -139,40 +138,24 @@ export default function HomeScreen() {
     [tasks, uncompleteTask, reduceMotion],
   );
 
-  // A struck stop stays where it was struck, so the day's work is still in
-  // front of you. When you've seen enough, one tap moves the lot down to the
-  // done pile under the open stops. Yesterday's go behind the count on their own.
-  const { standing, bottomStruck, putAway } = useMemo(() => {
+  // A struck stop stays where it was struck, as a small line, so the day's
+  // work is still in front of you. One tap minimises them all: out of the
+  // list, behind the struck count. Yesterday's go there on their own.
+  const hideDone = rawSettings.hideDone;
+  const { standing, putAway } = useMemo(() => {
     const dayStart = startOfDay();
     const sorted = [...completedTasks].sort((a, b) => (a.completedAt ?? 0) - (b.completedAt ?? 0));
-    const today = (t: Task) => (t.completedAt ?? 0) >= dayStart;
-    return {
-      standing: completedTasks.filter((t) => struckInPlace(t, dayStart)),
-      bottomStruck: sorted.filter((t) => today(t) && t.shelf === 'bottom'),
-      putAway: sorted.filter((t) => !today(t) || t.shelf === 'away').reverse(),
-    };
+    const standing = sorted.filter((t) => struckInPlace(t, dayStart));
+    const inList = new Set(hideDone ? [] : standing.map((t) => t.id));
+    return { standing, putAway: sorted.filter((t) => !inList.has(t.id)).reverse() };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completedTasks, day]);
+  }, [completedTasks, day, hideDone]);
 
-  const handleMoveDown = useCallback(() => {
-    const ids = standing.map((t) => t.id);
-    if (!ids.length) return;
-    if (settings.hapticsEnabled) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  const toggleDone = useCallback(() => {
+    if (settings.hapticsEnabled) Haptics.selectionAsync();
     animateNextLayout(reduceMotion);
-    shelveTasks(ids, 'bottom');
-    showToast({
-      title: 'Moved to the bottom',
-      subtitle: `${ids.length} done · Tap to undo`,
-      icon: 'arrow.uturn.backward',
-      tint: theme.textSecondary,
-      hint: 'Puts them back where they were in the list',
-      durationMs: 4200,
-      onPress: () => {
-        animateNextLayout(reduceMotion);
-        shelveTasks(ids, undefined);
-      },
-    });
-  }, [standing, shelveTasks, showToast, settings.hapticsEnabled, theme.textSecondary, reduceMotion]);
+    updateSetting('hideDone', !hideDone);
+  }, [updateSetting, hideDone, settings.hapticsEnabled, reduceMotion]);
 
   const toggleCompleted = useCallback(() => {
     if (settings.hapticsEnabled) Haptics.selectionAsync();
@@ -238,10 +221,10 @@ export default function HomeScreen() {
   const handleHold = useCallback((id: string | null) => setHeldId(id ?? ''), []);
 
   // What the list shows: open stops, and today's struck ones still standing
-  // where they were. A big stop can fold its steps away so the rest of the
-  // day scrolls past.
+  // where they were unless they're minimised. A big stop can fold its steps
+  // away so the rest of the day scrolls past.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const feed = useMemo(() => buildFeed(tasks, startOfDay()), [tasks, day]);
+  const feed = useMemo(() => buildFeed(tasks, startOfDay(), !hideDone), [tasks, day, hideDone]);
   const { rows, steps } = feed;
   const handleToggleSteps = useCallback(
     (id: string) => {
@@ -257,7 +240,7 @@ export default function HomeScreen() {
   const heldRows = heldIndex >= 0 ? rows.slice(heldIndex, heldIndex + (feed.spans.get(heldId) ?? 1)) : [];
   const handleDrop = useCallback(
     (id: string, to: number, intent: DropIntent) => {
-      const result = dropInList(id, to, intent);
+      const result = dropInList(id, to, intent, !hideDone);
       if (result.kind === 'nothing-above') {
         showToast({
           title: 'Nothing above',
@@ -283,7 +266,7 @@ export default function HomeScreen() {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
     },
-    [dropInList, showToast, theme.textSecondary, settings.hapticsEnabled],
+    [dropInList, hideDone, showToast, theme.textSecondary, settings.hapticsEnabled],
   );
 
   const renderItem = useCallback(
@@ -526,31 +509,23 @@ export default function HomeScreen() {
   );
 
   // The one control for struck stops. It sits above the list so it's in
-  // reach however long the list is.
-  const moveDown = standing.length > 0 && (
+  // reach however long the list is: shown by default, one tap to minimise.
+  const doneToggle = standing.length > 0 && (
     <PressableScale
-      style={styles.moveDown}
-      onPress={handleMoveDown}
+      style={styles.doneToggle}
+      onPress={toggleDone}
       pressStyle="scale"
       pressedScale={0.97}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={`Move ${standing.length} done to the bottom`}
+      accessibilityLabel={`${hideDone ? 'Show' : 'Hide'} ${standing.length} done`}
+      accessibilityState={{ expanded: !hideDone }}
     >
-      <Symbol name="arrow.down" size={12} color={theme.textSecondary} weight="bold" />
-      <Text style={[styles.moveDownText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
-        Move {standing.length} done to the bottom
+      <Symbol name={hideDone ? 'chevron.down' : 'chevron.up'} size={11} color={theme.textSecondary} weight="bold" />
+      <Text style={[styles.doneToggleText, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
+        {hideDone ? 'Show' : 'Hide'} {standing.length} done
       </Text>
     </PressableScale>
-  );
-
-  // The done pile: under everything still open, a little apart from it.
-  const bottomCards = bottomStruck.length > 0 && (
-    <View style={styles.todayStruck}>
-      {bottomStruck.map((task) => (
-        <StruckCard key={task.id} task={task} onRestore={handleRestore} hapticsEnabled={settings.hapticsEnabled} />
-      ))}
-    </View>
   );
 
   // Every stop struck but some still standing in the list: the list isn't
@@ -558,17 +533,20 @@ export default function HomeScreen() {
   const emptyState = signal ? signalEmpty : classicEmpty;
   const clearOnTop = remaining === 0 && rows.length > 0 ? <View style={styles.clearOnTop}>{emptyState}</View> : null;
   const listHeader =
-    clearOnTop || moveDown ? (
+    clearOnTop || doneToggle ? (
       <View>
         {clearOnTop}
-        {moveDown}
+        {doneToggle}
       </View>
     ) : null;
 
+  // Behind the count: everything struck before today, plus today's when
+  // they're minimised.
+  const allEarlier = !hideDone || standing.length === 0;
+
   const classicStruck = (
     <View>
-    {bottomCards}
-    {(putAway.length > 0 || bottomStruck.length === 0) && (
+    {putAway.length > 0 && (
     <View style={[styles.completedSection, cardChrome]}>
       <PressableScale
         style={styles.completedHeader}
@@ -579,7 +557,7 @@ export default function HomeScreen() {
         accessibilityState={{ expanded: showCompleted }}
       >
         <Text style={[styles.completedTitle, { color: theme.textSecondary }]} maxFontSizeMultiplier={1.3}>
-          {putAway.length > 0 ? `Earlier (${putAway.length})` : `Completed (${completedTasks.length})`}
+          {allEarlier ? `Earlier (${putAway.length})` : `Completed (${putAway.length})`}
         </Text>
         <Symbol name="chevron.right" size={14} color={theme.textTertiary} weight="bold" style={showCompleted ? styles.chevronOpen : undefined} />
       </PressableScale>
@@ -615,8 +593,7 @@ export default function HomeScreen() {
   // A grey line of text that opens in place. No card, no stamps.
   const signalStruck = (
     <View>
-    {bottomCards}
-    <View style={[styles.struckSection, bottomStruck.length > 0 && styles.struckSectionTight]}>
+    <View style={styles.struckSection}>
       <PressableScale
         style={styles.struckLine}
         onPress={toggleCompleted}
@@ -627,7 +604,7 @@ export default function HomeScreen() {
         accessibilityState={{ expanded: showCompleted }}
       >
         <Text style={[styles.struckText, { color: theme.textTertiary }]} maxFontSizeMultiplier={1.3}>
-          {putAway.length > 0 ? `${putAway.length} struck earlier` : `${completedTasks.length} struck`}
+          {putAway.length === 0 ? `${completedTasks.length} struck` : allEarlier ? `${putAway.length} struck earlier` : `${putAway.length} struck`}
           {stats.earned > 0 ? `  ·  ${stats.earned} collected` : ''}
         </Text>
         <Symbol name="chevron.right" size={11} color={theme.textTertiary} weight="bold" style={showCompleted ? styles.chevronOpen : undefined} />
@@ -939,16 +916,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // Struck cards sent to the bottom sit under the route, a little apart from it.
-  todayStruck: {
-    marginTop: 14,
-  },
   // The board-clear card above the struck stops still standing in the list.
   clearOnTop: {
     marginBottom: 14,
   },
-  // "Move N done to the bottom": a quiet line right above the list.
-  moveDown: {
+  // "Hide N done" / "Show N done": a quiet line right above the list.
+  doneToggle: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -962,7 +935,7 @@ const styles = StyleSheet.create({
   ghostStep: {
     marginTop: ROW_GAP,
   },
-  moveDownText: {
+  doneToggleText: {
     fontSize: 14,
     fontWeight: '700',
   },
@@ -970,9 +943,6 @@ const styles = StyleSheet.create({
   struckSection: {
     marginTop: 22,
     paddingHorizontal: 4,
-  },
-  struckSectionTight: {
-    marginTop: 6,
   },
   struckLine: {
     flexDirection: 'row',
