@@ -8,6 +8,8 @@ const KEYS = {
   OWNED_PACKS: '@todomax_owned_packs',
   COLLECTION: '@todomax_collection',
   SCORE: '@todomax_score',
+  /** Set once steps made before build 13 have been given their stop's colour. */
+  STEP_LINES: '@todomax_step_lines',
 } as const;
 
 export async function loadJSON<T>(key: string): Promise<T | null> {

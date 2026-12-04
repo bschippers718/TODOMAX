@@ -20,6 +20,11 @@ export interface DragState {
   /** Slot the card came from and the slot it is hovering over. */
   from: SharedValue<number>;
   to: SharedValue<number>;
+  /**
+   * Rows lifted together: the card and the steps under it. `to` counts
+   * slots with all of them out of the list.
+   */
+  span: SharedValue<number>;
   /** Finger travel since the lift. */
   dy: SharedValue<number>;
   dx: SharedValue<number>;
@@ -40,6 +45,7 @@ export function useDragState(): DragState {
   const id = useSharedValue('');
   const from = useSharedValue(0);
   const to = useSharedValue(0);
+  const span = useSharedValue(1);
   const dy = useSharedValue(0);
   const dx = useSharedValue(0);
   const heights = useSharedValue<number[]>([]);
@@ -47,8 +53,8 @@ export function useDragState(): DragState {
   const ghostY = useSharedValue(0);
   const ghostW = useSharedValue(0);
   return useMemo(
-    () => ({ id, from, to, dy, dx, heights, ghostX, ghostY, ghostW }),
-    [id, from, to, dy, dx, heights, ghostX, ghostY, ghostW],
+    () => ({ id, from, to, span, dy, dx, heights, ghostX, ghostY, ghostW }),
+    [id, from, to, span, dy, dx, heights, ghostX, ghostY, ghostW],
   );
 }
 
@@ -60,14 +66,15 @@ export function ghostDx(dx: number): number {
   return Math.max(-TUCK_DX * 0.6, Math.min(TUCK_DX * 0.75, dx * 0.7));
 }
 
-/** Which slot the lifted card's centre is over after travelling `dy`. */
-export function slotFor(heights: number[], from: number, dy: number, count: number): number {
+/** Which slot the lifted rows are over after travelling `dy`. */
+export function slotFor(heights: number[], from: number, dy: number, count: number, span: number): number {
   'worklet';
   let idx = from;
   let acc = 0;
   if (dy > 0) {
-    while (idx + 1 < count) {
-      const h = (heights[idx + 1] ?? 56) + ROW_GAP;
+    // Going down, the next row to pass is the one under the last lifted row.
+    while (idx + span < count) {
+      const h = (heights[idx + span] ?? 56) + ROW_GAP;
       if (dy - acc > h / 2) {
         acc += h;
         idx++;
@@ -85,11 +92,28 @@ export function slotFor(heights: number[], from: number, dy: number, count: numb
   return idx;
 }
 
-/** Distance the lifted card should settle at so it sits in slot `to`. */
-export function settleOffset(heights: number[], from: number, to: number): number {
+/** Distance the lifted rows should settle at so the first sits in slot `to`. */
+export function settleOffset(heights: number[], from: number, to: number, span: number): number {
   'worklet';
   let d = 0;
-  if (to > from) for (let i = from + 1; i <= to; i++) d += (heights[i] ?? 56) + ROW_GAP;
+  if (to > from) for (let i = from + span; i < to + span; i++) d += (heights[i] ?? 56) + ROW_GAP;
   else for (let i = to; i < from; i++) d -= (heights[i] ?? 56) + ROW_GAP;
   return d;
+}
+
+/** True for a row riding along under the lifted card (not the card itself). */
+export function ridesAlong(from: number, span: number, index: number): boolean {
+  'worklet';
+  return index > from && index < from + span;
+}
+
+/** How far a row left in the list steps aside for the lifted rows. */
+export function stepAside(heights: number[], from: number, to: number, span: number, index: number): number {
+  'worklet';
+  const up = index >= from + span && index < to + span;
+  const down = index >= to && index < from;
+  if (!up && !down) return 0;
+  let gap = 0;
+  for (let i = from; i < from + span; i++) gap += (heights[i] ?? 56) + ROW_GAP;
+  return up ? -gap : gap;
 }

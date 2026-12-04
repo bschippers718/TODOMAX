@@ -1,4 +1,4 @@
-import { Task } from './types';
+import { LineId, Task } from './types';
 
 export type ListDropIntent = 'move' | 'tuck' | 'untuck';
 
@@ -121,6 +121,10 @@ export interface Feed {
   stops: Map<string, number>;
   /** Struck rows still sitting under the stop they were a step of. */
   stepped: Set<string>;
+  /** Rows that travel with a stop when it's moved, itself included, where that's more than one. */
+  spans: Map<string, number>;
+  /** Where each shown open stop's travelling block ends in `tasks` (exclusive). */
+  ends: Map<string, number>;
 }
 
 /**
@@ -171,7 +175,33 @@ export function buildFeed(tasks: Task[], dayStart: number): Feed {
     if (belongs) stepped.add(t.id);
     rows.push(t);
   });
-  return { rows, steps, stops, stepped };
+
+  // What moves when a stop is moved: the stop, anything folded under it, and
+  // its steps, with whatever sits between them. Struck steps come along too.
+  const shown = new Set(rows.map((t) => t.id));
+  const spans = new Map<string, number>();
+  const ends = new Map<string, number>();
+  tasks.forEach((t, from) => {
+    if (t.completed || !shown.has(t.id)) return;
+    let end = from + 1;
+    while (end < tasks.length && !shown.has(tasks[end].id)) end++;
+    let last = from;
+    for (let i = from + 1; i < tasks.length; i++) {
+      const s = tasks[i];
+      if (s.completed) {
+        if (s.after?.includes(t.id)) last = i;
+        continue;
+      }
+      if (originalOf.get(s.id)!.id !== t.id) break;
+      last = i;
+    }
+    end = Math.max(end, last + 1);
+    ends.set(t.id, end);
+    let span = 0;
+    for (let i = from; i < end; i++) if (shown.has(tasks[i].id)) span++;
+    if (span > 1) spans.set(t.id, span);
+  });
+  return { rows, steps, stops, stepped, spans, ends };
 }
 
 function writeOpen(tasks: Task[], open: Task[]): Task[] {
@@ -211,12 +241,18 @@ function settleLinks(tasks: Task[], reordered: Task[], id: string, intent: ListD
       }
       return t;
     });
-    const flat = flattenSupporters(pointed, original.id);
+    const linked = flattenSupporters(pointed, original.id);
+    // A stop joining a stack takes the stack's colour, unless it has its own.
+    // So does anything that came in with it.
+    const line = original.line;
+    const flat = line
+      ? linked.map((t, n) => (t.id !== original.id && !t.line && (t.id === id || t !== next[n]) ? { ...t, line } : t))
+      : linked;
     const before = moved.after ?? [];
     const after = flat.find((t) => t.id === id)?.after ?? [];
     // `kept` only when this drop didn't retarget anyone. Flattening a chain
     // (a supporter of a supporter) still counts as a tuck.
-    const flattened = flat.some((t, n) => t !== pointed[n]);
+    const flattened = linked.some((t, n) => t !== pointed[n]);
     const same = !flattened && before.length === after.length && before.every((a, n) => a === after[n]);
     return {
       // Tucking into a folded stack opens it, so the stop doesn't vanish.
@@ -235,9 +271,9 @@ function settleLinks(tasks: Task[], reordered: Task[], id: string, intent: ListD
 
 /**
  * A drop in the list as it's shown: folded stacks, struck stops and all.
- * `to` counts shown rows, so the stop lands exactly where the drag left it.
- * A folded original travels with its steps, and landing under a folded stack
- * lands after its last step.
+ * A stop travels with its steps, folded or not. `to` counts the shown rows
+ * left once that block is lifted out, so it lands exactly where the drag
+ * left it. Landing under a folded stack lands after its last step.
  */
 export function applyShownDrop(
   tasks: Task[],
@@ -248,20 +284,58 @@ export function applyShownDrop(
 ): { tasks: Task[]; result: ListDropResult } {
   const from = tasks.findIndex((t) => t.id === id);
   if (from < 0 || tasks[from].completed) return { tasks, result: { kind: 'moved' } };
-  const { rows } = buildFeed(tasks, dayStart);
-  const shown = new Set(rows.map((t) => t.id));
-  if (!shown.has(id)) return { tasks, result: { kind: 'moved' } };
+  const { rows, ends } = buildFeed(tasks, dayStart);
+  const end = ends.get(id);
+  if (end === undefined) return { tasks, result: { kind: 'moved' } };
 
-  // Everything between this row and the next one shown is folded under it.
-  let end = from + 1;
-  while (end < tasks.length && !shown.has(tasks[end].id)) end++;
   const block = tasks.slice(from, end);
   const rest = [...tasks.slice(0, from), ...tasks.slice(end)];
 
-  const others = rows.filter((t) => t.id !== id);
+  const lifted = new Set(block.map((t) => t.id));
+  const others = rows.filter((t) => !lifted.has(t.id));
   const slot = Math.max(0, Math.min(to, others.length));
   const at = slot < others.length ? rest.findIndex((t) => t.id === others[slot].id) : rest.length;
   const reordered = [...rest.slice(0, at), ...block, ...rest.slice(at)];
 
   return settleLinks(tasks, reordered, id, intent);
+}
+
+function withLine(t: Task, line: LineId | undefined): Task {
+  if (line) return { ...t, line };
+  const { line: _gone, ...rest } = t;
+  return rest;
+}
+
+/**
+ * Change a stop's colour. Its open steps that matched it keep matching it;
+ * a step given a colour of its own keeps that.
+ */
+export function paintStack(tasks: Task[], id: string, line: LineId | undefined): Task[] {
+  const target = tasks.find((t) => t.id === id);
+  if (!target || target.line === line) return tasks;
+  const was = target.line;
+  const follow = new Set<string>();
+  if (!target.completed) {
+    const open = tasks.filter((t) => !t.completed);
+    open.forEach((t, i) => {
+      if (t.id !== id && t.line === was && stackOriginal(open, i).id === id) follow.add(t.id);
+    });
+  }
+  return tasks.map((t) => (t.id === id || follow.has(t.id) ? withLine(t, line) : t));
+}
+
+/**
+ * Give every open step with no colour the colour of the stop it's under.
+ * Run once over lists made before steps took their stop's colour.
+ */
+export function inheritLines(tasks: Task[]): Task[] {
+  const open = tasks.filter((t) => !t.completed);
+  const lines = new Map<string, LineId>();
+  open.forEach((t, i) => {
+    if (t.line) return;
+    const original = stackOriginal(open, i);
+    if (original.id !== t.id && original.line) lines.set(t.id, original.line);
+  });
+  if (!lines.size) return tasks;
+  return tasks.map((t) => (lines.has(t.id) ? { ...t, line: lines.get(t.id) } : t));
 }

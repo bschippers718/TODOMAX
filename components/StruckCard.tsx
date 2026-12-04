@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Task, taskSize, isBig } from '../lib/types';
 import { useTheme } from '../lib/theme';
 import { lineColor, onLineColor } from '../lib/lines';
-import { DragState, INDENT, ROW_GAP } from '../lib/dragList';
+import { DragState, INDENT, stepAside, ridesAlong } from '../lib/dragList';
 import { PressableScale } from './ui/PressableScale';
 import { Symbol } from './ui/Symbol';
 import { StaticInk, straightInk } from './InkTrail';
@@ -16,6 +16,7 @@ const PEN_W = { signal: 5, classic: 6 };
 const SPRING_SHIFT = { damping: 22, stiffness: 280, mass: 0.7 };
 // Faint enough to read as done, strong enough to still read.
 const STRUCK_TEXT_OPACITY = 0.58;
+const ROW_OPACITY = 0.82;
 
 interface Props {
   task: Task;
@@ -27,6 +28,8 @@ interface Props {
   /** In the list proper: its row there, and the drag it makes room for. */
   drag?: DragState;
   index?: number;
+  /** Drawn in the copy of a lifted stack that rides the finger. */
+  ghost?: boolean;
 }
 
 /**
@@ -40,6 +43,7 @@ function StruckCardInner({
   indented = false,
   drag,
   index = 0,
+  ghost = false,
 }: Props) {
   const theme = useTheme();
   const signal = theme.isSignal;
@@ -75,19 +79,20 @@ function StruckCardInner({
   );
   useEffect(() => register(lastHeight.current), [register]);
 
-  // Step aside while a held card passes, like any other row.
+  // Step aside while a held card passes, like any other row. A struck step
+  // under the held card rides along with it instead: it goes clear here and
+  // is drawn in the ghost.
   const rowStyle = useAnimatedStyle(() => {
     let dy = 0;
+    let opacity = ROW_OPACITY;
     if (drag && drag.id.value !== '') {
-      const from = drag.from.value;
-      const to = drag.to.value;
-      const gap = (drag.heights.value[from] ?? 56) + ROW_GAP;
-      let shift = 0;
-      if (from < index && index <= to) shift = -gap;
-      else if (to <= index && index < from) shift = gap;
-      dy = withSpring(shift, SPRING_SHIFT);
+      if (ridesAlong(drag.from.value, drag.span.value, index)) {
+        opacity = withTiming(0, { duration: 120 });
+      } else {
+        dy = withSpring(stepAside(drag.heights.value, drag.from.value, drag.to.value, drag.span.value, index), SPRING_SHIFT);
+      }
     }
-    return { transform: [{ translateY: dy }] };
+    return { opacity, transform: [{ translateY: dy }] };
   });
 
   const paint = task.line ? lineColor(task.line, theme) : null;
@@ -103,7 +108,7 @@ function StruckCardInner({
   }, [onRestore, hapticsEnabled, task.id]);
 
   return (
-    <Animated.View style={[styles.container, indented && styles.indented, rowStyle]}>
+    <Animated.View style={[styles.container, indented && styles.indented, ghost && styles.ghost, rowStyle]}>
       <PressableScale
         onPress={restore}
         onLayout={onCardLayout}
@@ -164,7 +169,11 @@ export const StruckCard = memo(StruckCardInner);
 const styles = StyleSheet.create({
   container: {
     marginVertical: 4,
-    opacity: 0.82,
+    opacity: ROW_OPACITY,
+  },
+  // The ghost spaces its own rows.
+  ghost: {
+    marginVertical: 0,
   },
   indented: {
     marginLeft: INDENT,

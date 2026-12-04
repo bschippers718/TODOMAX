@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Task, TaskSize, LineId, generateId } from '../lib/types';
-import { applyShownDrop, ListDropIntent, ListDropResult } from '../lib/stack';
+import { applyShownDrop, inheritLines, paintStack, ListDropIntent, ListDropResult } from '../lib/stack';
 import { loadJSON, saveJSON, KEYS } from '../lib/storage';
 
 /**
@@ -60,12 +60,25 @@ function setStreak(update: (prev: Streak) => Streak) {
 function loadOnce() {
   if (!loadPromise) {
     loadPromise = (async () => {
-      const [saved, savedStreak] = await Promise.all([loadJSON<Task[]>(KEYS.TASKS), loadJSON<Streak | number>(KEYS.STREAK)]);
+      const [saved, savedStreak, stepLines] = await Promise.all([
+        loadJSON<Task[]>(KEYS.TASKS),
+        loadJSON<Streak | number>(KEYS.STREAK),
+        loadJSON<boolean>(KEYS.STEP_LINES),
+      ]);
       // Older builds stored a plain strike count under this key. It was never a
       // day streak, so it starts over rather than pretending.
       const streak = savedStreak && typeof savedStreak === 'object' && typeof savedStreak.count === 'number' ? savedStreak : NO_STREAK;
-      state = { tasks: Array.isArray(saved) ? saved : [], streak, loaded: true };
+      // Steps now take their stop's colour when they're tucked. Ones tucked
+      // before that get it here, once; after this a step with no colour is
+      // one somebody cleared on purpose.
+      const stored = Array.isArray(saved) ? saved : [];
+      const tasks = stepLines ? stored : inheritLines(stored);
+      state = { tasks, streak, loaded: true };
       emit();
+      if (!stepLines) {
+        if (tasks !== stored) saveJSON(KEYS.TASKS, tasks);
+        saveJSON(KEYS.STEP_LINES, true);
+      }
     })();
   }
   return loadPromise;
@@ -154,8 +167,8 @@ export function updateTask(
     url?: string | null;
   },
 ) {
-  setTasks((prev) =>
-    prev.map((t) => {
+  setTasks((prev) => {
+    const edited = prev.map((t) => {
       if (t.id !== id) return t;
       const next: Task = { ...t };
       if (patch.text !== undefined) {
@@ -163,10 +176,6 @@ export function updateTask(
         if (text) next.text = text;
       }
       if (patch.size !== undefined) next.size = patch.size;
-      if (patch.line !== undefined) {
-        if (patch.line) next.line = patch.line;
-        else delete next.line;
-      }
       if (patch.due !== undefined) {
         if (patch.due == null) delete next.due;
         else next.due = patch.due;
@@ -177,8 +186,10 @@ export function updateTask(
         else delete next.url;
       }
       return next;
-    }),
-  );
+    });
+    // A stop's colour carries to the steps under it that matched it.
+    return patch.line !== undefined ? paintStack(edited, id, patch.line ?? undefined) : edited;
+  });
 }
 
 export function setTaskSize(id: string, size: TaskSize) {
@@ -186,7 +197,7 @@ export function setTaskSize(id: string, size: TaskSize) {
 }
 
 export function setTaskLine(id: string, line: LineId | undefined) {
-  setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, line } : t)));
+  setTasks((prev) => paintStack(prev, id, line));
 }
 
 /**
@@ -210,9 +221,10 @@ export function reorderTask(id: string, to: number) {
 
 /**
  * Reorder an open stop and, when tucking, hang it off the original at the
- * top of that stack — along with every other supporter already there.
- * `to` counts rows as shown: folded steps don't take a slot, and struck stops
- * still standing in the list do.
+ * top of that stack — along with every other supporter already there. A
+ * stop takes its own steps with it. `to` counts rows as shown once the stop
+ * and its steps are lifted out: folded steps don't take a slot, and struck
+ * stops still standing in the list do.
  */
 export function dropInList(id: string, to: number, intent: ListDropIntent): ListDropResult {
   const { tasks, result } = applyShownDrop(state.tasks, id, to, intent);

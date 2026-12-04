@@ -13,7 +13,7 @@ import { useDayTick } from '../hooks/useDayTick';
 import { buildSampleTasks } from '../lib/sampleData';
 import { TaskItem, DropIntent } from '../components/TaskItem';
 import { StruckCard } from '../components/StruckCard';
-import { useDragState, ghostDx, DragState } from '../lib/dragList';
+import { useDragState, ghostDx, DragState, ROW_GAP } from '../lib/dragList';
 import { AddTaskInput } from '../components/AddTaskInput';
 import { CelebrationOverlay } from '../components/CelebrationOverlay';
 import { AppBackground } from '../components/AppBackground';
@@ -30,8 +30,25 @@ import { buildFeed, startOfDay, struckInPlace } from '../lib/stack';
 const noop = () => {};
 
 // The held card, drawn above the list where the real row sat, riding the
-// finger. The row itself goes clear underneath.
-function GhostCard({ drag, task, index, stop, settings }: { drag: DragState; task: Task; index: number; stop?: number; settings: Settings }) {
+// finger. Its steps ride under it, laid out as they are in the list. The
+// rows themselves go clear underneath.
+function GhostCard({
+  drag,
+  tasks,
+  index,
+  stops,
+  stepped,
+  upstreamFor,
+  settings,
+}: {
+  drag: DragState;
+  tasks: Task[];
+  index: number;
+  stops: Map<string, number>;
+  stepped: Set<string>;
+  upstreamFor: (t: Task) => string[] | undefined;
+  settings: Settings;
+}) {
   const style = useAnimatedStyle(() => ({
     position: 'absolute',
     left: drag.ghostX.value,
@@ -41,7 +58,24 @@ function GhostCard({ drag, task, index, stop, settings }: { drag: DragState; tas
   }));
   return (
     <Animated.View style={style}>
-      <TaskItem ghost task={task} index={index} stop={stop} settings={settings} onComplete={noop} onDelete={noop} />
+      {tasks.map((task, n) => (
+        <View key={task.id} style={n > 0 && styles.ghostStep}>
+          {task.completed ? (
+            <StruckCard ghost task={task} indented={stepped.has(task.id)} />
+          ) : (
+            <TaskItem
+              ghost
+              task={task}
+              index={index + n}
+              stop={stops.get(task.id)}
+              settings={settings}
+              upstream={n > 0 ? upstreamFor(task) : undefined}
+              onComplete={noop}
+              onDelete={noop}
+            />
+          )}
+        </View>
+      ))}
     </Animated.View>
   );
 }
@@ -219,7 +253,8 @@ export default function HomeScreen() {
   );
 
   const heldIndex = heldId ? rows.findIndex((t) => t.id === heldId) : -1;
-  const heldTask = heldIndex >= 0 ? rows[heldIndex] : null;
+  // The held stop and the steps that travel with it.
+  const heldRows = heldIndex >= 0 ? rows.slice(heldIndex, heldIndex + (feed.spans.get(heldId) ?? 1)) : [];
   const handleDrop = useCallback(
     (id: string, to: number, intent: DropIntent) => {
       const result = dropInList(id, to, intent);
@@ -267,6 +302,7 @@ export default function HomeScreen() {
         task={item}
         index={index}
         stop={feed.stops.get(item.id)}
+        span={feed.spans.get(item.id)}
         count={rows.length}
         drag={drag}
         onHold={handleHold}
@@ -489,7 +525,8 @@ export default function HomeScreen() {
     </View>
   );
 
-  // The one control for struck stops: under the list, where they're headed.
+  // The one control for struck stops. It sits above the list so it's in
+  // reach however long the list is.
   const moveDown = standing.length > 0 && (
     <PressableScale
       style={styles.moveDown}
@@ -520,10 +557,16 @@ export default function HomeScreen() {
   // empty, so the day's summary goes on top of it instead.
   const emptyState = signal ? signalEmpty : classicEmpty;
   const clearOnTop = remaining === 0 && rows.length > 0 ? <View style={styles.clearOnTop}>{emptyState}</View> : null;
+  const listHeader =
+    clearOnTop || moveDown ? (
+      <View>
+        {clearOnTop}
+        {moveDown}
+      </View>
+    ) : null;
 
   const classicStruck = (
     <View>
-    {moveDown}
     {bottomCards}
     {(putAway.length > 0 || bottomStruck.length === 0) && (
     <View style={[styles.completedSection, cardChrome]}>
@@ -572,7 +615,6 @@ export default function HomeScreen() {
   // A grey line of text that opens in place. No card, no stamps.
   const signalStruck = (
     <View>
-    {moveDown}
     {bottomCards}
     <View style={[styles.struckSection, bottomStruck.length > 0 && styles.struckSectionTight]}>
       <PressableScale
@@ -649,7 +691,7 @@ export default function HomeScreen() {
           onScrollToIndexFailed={(info) => {
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: true });
           }}
-          ListHeaderComponent={clearOnTop}
+          ListHeaderComponent={listHeader}
           ListEmptyComponent={emptyState}
           ListFooterComponent={completedTasks.length > 0 ? (signal ? signalStruck : classicStruck) : null}
         />
@@ -657,9 +699,17 @@ export default function HomeScreen() {
         <AddTaskInput onAdd={handleAdd} hapticsEnabled={settings.hapticsEnabled} />
       </KeyboardAvoidingView>
 
-      {heldTask && (
+      {heldRows.length > 0 && (
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <GhostCard drag={drag} task={heldTask} index={heldIndex} stop={feed.stops.get(heldTask.id)} settings={settings} />
+          <GhostCard
+            drag={drag}
+            tasks={heldRows}
+            index={heldIndex}
+            stops={feed.stops}
+            stepped={feed.stepped}
+            upstreamFor={upstreamFor}
+            settings={settings}
+          />
         </View>
       )}
 
@@ -897,15 +947,20 @@ const styles = StyleSheet.create({
   clearOnTop: {
     marginBottom: 14,
   },
-  // "Move N done to the bottom": a quiet line right under the list.
+  // "Move N done to the bottom": a quiet line right above the list.
   moveDown: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
     gap: 6,
-    marginTop: 10,
+    marginTop: -6,
+    marginBottom: 2,
     paddingVertical: 8,
     paddingHorizontal: 4,
+  },
+  // Steps in the lifted copy keep the list's spacing.
+  ghostStep: {
+    marginTop: ROW_GAP,
   },
   moveDownText: {
     fontSize: 14,

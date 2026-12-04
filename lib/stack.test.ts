@@ -1,7 +1,7 @@
 /**
  * Run: npx tsx lib/stack.test.ts
  */
-import { applyShownDrop, buildFeed, startOfDay, struckInPlace } from './stack';
+import { applyShownDrop, buildFeed, inheritLines, paintStack, startOfDay, struckInPlace } from './stack';
 import { Task } from './types';
 
 let failed = 0;
@@ -185,6 +185,91 @@ assert(!struckInPlace(stop('a'), day), 'an open stop is not a struck one');
   same(ids(drop(tasks, 'd', 0).tasks), 'd a b c', 'plain move up');
   same(ids(drop(tasks, 'b', 99).tasks), 'a c d b', 'slot past the end clamps');
   same(ids(drop(tasks, 'b', -3).tasks), 'b a c d', 'slot before the start clamps');
+}
+
+// ---- A stop takes its steps with it -----------------------------------------
+
+{
+  const tasks = [stop('p'), stop('c1', { after: ['p'] }), stop('c2', { after: ['p'] }), stop('x'), stop('y')];
+  const feed = buildFeed(tasks, day);
+  same([...feed.spans], [['p', 3]], 'an open stack lifts as three rows; loose stops and steps lift alone');
+
+  // `to` counts the rows left once the stack is lifted out: x y.
+  const down = drop(tasks, 'p', 1);
+  same(ids(down.tasks), 'x p c1 c2 y', 'moving the stop down takes its steps with it');
+  same(buildFeed(down.tasks, day).steps.get('p'), 2, 'and they are still its steps');
+  same(ids(drop(tasks, 'p', 2).tasks), 'x y p c1 c2', 'to the end of the list');
+  assert(drop(tasks, 'p', 0).tasks === tasks, 'put down where it was: nothing changes');
+
+  const lower = [stop('x'), stop('y'), stop('p'), stop('c1', { after: ['p'] }), stop('c2', { after: ['p'] })];
+  same(ids(drop(lower, 'p', 0).tasks), 'p c1 c2 x y', 'moving the stop up takes its steps with it');
+  same(ids(drop(lower, 'p', 1).tasks), 'x p c1 c2 y', 'up by one');
+
+  same(ids(drop(tasks, 'c1', 2).tasks), 'p c2 c1 x y', 'a step still moves on its own');
+  same(drop(tasks, 'c2', 4).tasks.find((t) => t.id === 'c2')?.after, undefined, 'and leaving the stack still forgets the link');
+}
+
+{
+  // Struck steps ride along: one between open steps, one after the last.
+  const tasks = [stop('p'), stop('c1', { after: ['p'], struck: 'today' }), stop('c2', { after: ['p'] }), stop('c3', { after: ['p'], struck: 'today' }), stop('z', { struck: 'today' }), stop('x')];
+  same(buildFeed(tasks, day).spans.get('p'), 4, 'struck steps count among the rows that lift');
+  same(ids(drop(tasks, 'p', 2).tasks), 'z x p c1 c2 c3', 'struck steps travel; a loose struck stop after the stack stays');
+}
+
+{
+  // Every step struck: they still go where their stop goes.
+  const tasks = [stop('p'), stop('c1', { after: ['p'], struck: 'today' }), stop('x')];
+  same(ids(drop(tasks, 'p', 1).tasks), 'x p c1', 'a stop with only struck steps takes them too');
+}
+
+{
+  // Tucking a stop that has steps brings them in as steps of the new stop.
+  const tasks = [stop('a'), stop('p'), stop('c1', { after: ['p'] })];
+  const out = drop(tasks, 'p', 1, 'tuck');
+  same(out.result, { kind: 'tucked', parent: 'A' }, 'tuck a stop that has a step');
+  same(out.tasks.map((t) => t.after ?? []), [[], ['a'], ['a']], 'its step becomes a step of the same stop');
+}
+
+// ---- Steps wear their stop's colour ----------------------------------------
+
+{
+  const tasks = [stop('p', { line: 'orange' }), stop('c')];
+  same(drop(tasks, 'c', 1, 'tuck').tasks[1].line, 'orange', 'a plain stop tucked under a coloured one takes its colour');
+
+  const own = [stop('p', { line: 'orange' }), stop('c', { line: 'blue' })];
+  same(drop(own, 'c', 1, 'tuck').tasks[1].line, 'blue', 'a stop with its own colour keeps it');
+
+  const plain = [stop('p'), stop('c', { line: 'blue' })];
+  same(drop(plain, 'c', 1, 'tuck').tasks.map((t) => t.line), [undefined, 'blue'], 'tucking under a plain stop changes no colours');
+
+  const family = [stop('a', { line: 'green' }), stop('p'), stop('c1', { after: ['p'] })];
+  same(drop(family, 'p', 1, 'tuck').tasks.map((t) => t.line), ['green', 'green', 'green'], 'steps that come in with a tucked stop take the colour too');
+
+  const sibling = [stop('p', { line: 'orange' }), stop('s', { after: ['p'] }), stop('c')];
+  same(drop(sibling, 'c', 2, 'tuck').tasks.map((t) => t.line), ['orange', undefined, 'orange'], 'a step already there, left plain on purpose, is not repainted');
+
+  same(drop(tasks, 'c', 1).tasks[1].line, undefined, 'a plain move changes no colours');
+}
+
+{
+  const tasks = [stop('p', { line: 'orange' }), stop('c1', { after: ['p'], line: 'orange' }), stop('c2', { after: ['p'], line: 'blue' }), stop('c3', { after: ['p'], line: 'orange', struck: 'today' }), stop('x', { line: 'orange' })];
+  const out = paintStack(tasks, 'p', 'green');
+  same(out.map((t) => t.line), ['green', 'green', 'blue', 'orange', 'orange'], 'recolouring a stop recolours the steps that matched it, and nothing else');
+  const off = paintStack(tasks, 'p', undefined);
+  same(off.map((t) => t.line), [undefined, undefined, 'blue', 'orange', 'orange'], 'clearing a stop clears the steps that matched it');
+  assert(!('line' in off[0]), 'a cleared colour leaves no key behind');
+  assert(paintStack(tasks, 'p', 'orange') === tasks, 'same colour: nothing changes');
+  same(paintStack(tasks, 'c1', 'red').map((t) => t.line), ['orange', 'red', 'blue', 'orange', 'orange'], 'recolouring a step touches only that step');
+
+  const bare = [stop('p'), stop('c1', { after: ['p'] }), stop('c2', { after: ['p'], line: 'blue' })];
+  same(paintStack(bare, 'p', 'red').map((t) => t.line), ['red', 'red', 'blue'], 'colouring a plain stop colours its plain steps');
+}
+
+{
+  const tasks = [stop('p', { line: 'orange' }), stop('c1', { after: ['p'] }), stop('c2', { after: ['p'], line: 'blue' }), stop('d', { after: ['p'], struck: 'today' }), stop('q'), stop('e', { after: ['q'] }), stop('far', { after: ['p'] })];
+  const out = inheritLines(tasks);
+  same(out.map((t) => t.line), ['orange', 'orange', 'blue', undefined, undefined, undefined, undefined], 'old lists: plain open steps take their stop\'s colour; nothing else moves');
+  assert(inheritLines(out) === out, 'and a second pass changes nothing');
 }
 
 if (failed) {

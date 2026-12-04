@@ -32,7 +32,7 @@ import { lineColor, onLineColor } from '../lib/lines';
 import { dueLabel, isOverdue, linkLabel } from '../lib/taskMeta';
 import { Symbol } from './ui/Symbol';
 import { InkTrail, pushInkPoint } from './InkTrail';
-import { DragState, slotFor, settleOffset, ghostDx, TUCK_DX, INDENT } from '../lib/dragList';
+import { DragState, slotFor, settleOffset, stepAside, ridesAlong, TUCK_DX, INDENT } from '../lib/dragList';
 
 // Past the threshold the card resists, like pulling against a rubber band.
 const OVERDRAG_RESISTANCE = 0.22;
@@ -84,6 +84,8 @@ interface TaskItemProps {
   count?: number;
   /** Stop number, counting open stops only. Signal shows it on the bullet. */
   stop?: number;
+  /** Rows that lift with this one: itself and the steps under it. */
+  span?: number;
   /** Shared drag bookkeeping; without it, hold just opens the stop. */
   drag?: DragState;
   /** Card lifted (id) or put down (null). The list raises the held cell. */
@@ -114,6 +116,7 @@ function TaskItemInner({
   index = 0,
   count = 1,
   stop = index + 1,
+  span = 1,
   drag,
   onHold,
   onDrop,
@@ -260,6 +263,7 @@ function TaskItemInner({
     drag.dx.value = 0;
     drag.from.value = 0;
     drag.to.value = 0;
+    drag.span.value = 1;
     latestDrop.current.onHold?.(null);
   }, [drag]);
   const dropAt = useCallback(
@@ -481,6 +485,7 @@ function TaskItemInner({
         }
         drag.from.value = index;
         drag.to.value = index;
+        drag.span.value = span;
         drag.dy.value = 0;
         drag.dx.value = 0;
         drag.id.value = task.id;
@@ -492,7 +497,7 @@ function TaskItemInner({
       if (mode.value !== MODE_LIFT || !drag || !canDrag) return;
       drag.dy.value = e.translationY;
       drag.dx.value = e.translationX;
-      const to = slotFor(drag.heights.value, index, e.translationY, count);
+      const to = slotFor(drag.heights.value, index, e.translationY, count, span);
       if (to !== drag.to.value) {
         drag.to.value = to;
         runOnJS(fireSlot)();
@@ -517,7 +522,7 @@ function TaskItemInner({
       }
       const to = drag.to.value;
       const intent: DropIntent = e.translationX > TUCK_DX ? 'tuck' : e.translationX < -TUCK_DX ? 'untuck' : 'move';
-      const target = settleOffset(drag.heights.value, index, to);
+      const target = settleOffset(drag.heights.value, index, to, span);
       drag.dx.value = withTiming(0, { duration: 140 });
       drag.dy.value = withSpring(target, SPRING_SETTLE, (finished) => {
         if (finished) runOnJS(dropAt)(to, intent);
@@ -578,9 +583,9 @@ function TaskItemInner({
 
   const containerStyle = useAnimatedStyle(() => {
     if (ghost) return { marginVertical: 0, transform: [{ scale: 1.03 }] };
-    // Where the row stands while a card is held: the lifted one goes clear
-    // (its ghost is drawn above the list, on the finger); the others step
-    // aside as it passes.
+    // Where the row stands while a card is held: the lifted one and the
+    // steps under it go clear (their ghost is drawn above the list, on the
+    // finger); the others step aside as it passes.
     let dy = 0;
     let opacity = cardOpacity.value;
     const held = drag ? drag.id.value : '';
@@ -588,14 +593,10 @@ function TaskItemInner({
       if (held === task.id) {
         // A beat, so the ghost is on screen before this one goes.
         opacity = withTiming(0, { duration: 120 });
+      } else if (ridesAlong(drag.from.value, drag.span.value, index)) {
+        opacity = withTiming(0, { duration: 120 });
       } else {
-        const from = drag.from.value;
-        const to = drag.to.value;
-        const gap = (drag.heights.value[from] ?? 56) + CARD_MARGIN * 2;
-        let shift = 0;
-        if (from < index && index <= to) shift = -gap;
-        else if (to <= index && index < from) shift = gap;
-        dy = withSpring(shift, SPRING_SHIFT);
+        dy = withSpring(stepAside(drag.heights.value, drag.from.value, drag.to.value, drag.span.value, index), SPRING_SHIFT);
       }
     }
     const transform = [{ translateY: dy }, { scale: 1 + lift.value * 0.03 }];
@@ -688,7 +689,7 @@ function TaskItemInner({
           if (index > 0) latestDrop.current.onDrop?.(task.id, index - 1, 'move');
           break;
         case 'moveDown':
-          if (index < count - 1) latestDrop.current.onDrop?.(task.id, index + 1, 'move');
+          if (index + span < count) latestDrop.current.onDrop?.(task.id, index + 1, 'move');
           break;
         case 'tuck':
           latestDrop.current.onDrop?.(task.id, index, 'tuck');
@@ -784,7 +785,7 @@ function TaskItemInner({
                   { name: 'tuck', label: 'Tuck into the stack above' },
                 ]
               : []),
-            ...(canDrag && index < count - 1 ? [{ name: 'moveDown', label: 'Move down' }] : []),
+            ...(canDrag && index + span < count ? [{ name: 'moveDown', label: 'Move down' }] : []),
             ...(upstream && upstream.length > 0 ? [{ name: 'untuck', label: 'Untuck' }] : []),
             ...(foldable ? [{ name: 'toggleSteps', label: folded ? 'Show steps' : 'Hide steps' }] : []),
           ]}
